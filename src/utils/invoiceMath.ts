@@ -295,7 +295,7 @@ export function buildStandaloneInvoiceHtml(invoice: Invoice, profile: BusinessPr
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${docLabel} ${escapeHtml(invoice.invoiceNumber)}</title>
   <style>
-    body { margin: 0; padding: 32px 16px; background: #f6f7f9; color: #111827; font-family: 'Manrope', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.45; }
+    body { margin: 0; padding: 32px 16px; background: #ffffff; color: #111827; font-family: 'Manrope', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.45; }
     .sheet { max-width: 816px; margin: 0 auto; background: #ffffff; padding: 44px; }
     .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
     .avoid-break { break-inside: avoid; page-break-inside: avoid; }
@@ -303,8 +303,8 @@ export function buildStandaloneInvoiceHtml(invoice: Invoice, profile: BusinessPr
     tr { break-inside: avoid; page-break-inside: avoid; }
     @media print {
       @page { size: letter; margin: 0.45in 0.5in; }
-      body { padding: 0; background: #fff; font-size: 11pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-      .sheet { border: none; padding: 0; max-width: none; }
+      body { margin: 0 !important; padding: 0 !important; background: #ffffff !important; font-size: 11pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .sheet { border: none !important; outline: none !important; box-shadow: none !important; margin: 0 !important; padding: 0 !important; max-width: none !important; }
     }
   </style>
 </head>

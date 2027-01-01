@@ -243,7 +243,7 @@ export function InvoiceEditor({
     Boolean(draft.clientId) && clients.some((c) => c.id === draft.clientId);
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-screen flex-col print:block print:min-h-0 print:bg-white">
       <div className="no-print sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[#e2e5eb] bg-white px-4 py-3 sm:px-6">
         <div className="flex items-center gap-3 min-w-0">
           <button
@@ -341,7 +341,7 @@ export function InvoiceEditor({
         </div>
       </div>
 
-      <div className="grid flex-1 grid-cols-1 lg:grid-cols-[minmax(420px,520px)_1fr]">
+      <div className="grid flex-1 grid-cols-1 lg:grid-cols-[minmax(420px,520px)_1fr] print:block">
         <div
           className={`no-print space-y-6 border-r border-[#e2e5eb] bg-white p-5 sm:p-6 ${
             mobileMode === 'preview' ? 'hidden lg:block' : 'block'
@@ -836,7 +836,7 @@ export function InvoiceEditor({
         </div>
 
         <div
-          className={`bg-[#f6f7f9] p-4 sm:p-8 lg:sticky lg:top-[57px] lg:max-h-[calc(100vh-57px)] lg:overflow-y-auto print-only-sheet ${
+          className={`bg-white p-4 sm:p-8 lg:sticky lg:top-[57px] lg:max-h-[calc(100vh-57px)] lg:overflow-y-auto print-only-sheet print:static print:max-h-none print:overflow-visible print:bg-white print:p-0 ${
             mobileMode === 'edit' ? 'hidden lg:block' : 'block'
           }`}
         >

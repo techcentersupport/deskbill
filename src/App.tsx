@@ -981,7 +981,7 @@ export default function App() {
   );
 
   return (
-    <div className="flex min-h-screen bg-[#f6f7f9] text-[#111827]">
+    <div className="flex min-h-screen bg-[#f6f7f9] text-[#111827] print:block print:min-h-0 print:bg-white">
       <aside className="no-print hidden w-[240px] shrink-0 border-r border-[#e2e5eb] bg-white lg:sticky lg:top-0 lg:block lg:h-screen">
         {renderSidebarContent()}
       </aside>

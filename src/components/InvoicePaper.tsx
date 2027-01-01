@@ -61,7 +61,7 @@ export function InvoicePaper({ invoice, profile }: InvoicePaperProps) {
     .join('\n');
 
   return (
-    <article className="print-only-sheet mx-auto w-full max-w-[816px] bg-white p-6 text-[#111827] sm:p-10 print:p-0">
+    <article className="print-only-sheet mx-auto w-full max-w-[816px] bg-white p-6 text-[#111827] sm:p-10 print:m-0 print:max-w-none print:border-0 print:p-0 print:shadow-none">
       <header
         className="print-avoid-break flex flex-col justify-between gap-5 border-b-2 pb-5 sm:flex-row sm:items-start print:flex-row print:items-start print:gap-8 print:pb-4"
         style={{ borderColor: accent }}
