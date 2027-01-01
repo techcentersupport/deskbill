@@ -238,7 +238,28 @@ function registerDesktopIpc() {
   const UPDATE_CONFIG_PATH = path.join(app.getPath('userData'), 'update-config.json');
   const REPO_PATTERN = /^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/;
 
+  function readBuiltInUpdateFeed() {
+    if (!app.isPackaged || !process.resourcesPath) {
+      return { hasBuiltInFeed: false, builtInRepo: '' };
+    }
+    try {
+      const feedPath = path.join(process.resourcesPath, 'app-update.yml');
+      if (!fs.existsSync(feedPath)) {
+        return { hasBuiltInFeed: false, builtInRepo: '' };
+      }
+      const raw = fs.readFileSync(feedPath, 'utf8');
+      const ownerMatch = raw.match(/^\s*owner:\s*['"]?([^'"\r\n]+?)['"]?\s*$/m);
+      const repoMatch = raw.match(/^\s*repo:\s*['"]?([^'"\r\n]+?)['"]?\s*$/m);
+      const candidate = ownerMatch && repoMatch ? `${ownerMatch[1]}/${repoMatch[1]}` : '';
+      const builtInRepo = REPO_PATTERN.test(candidate) ? candidate : '';
+      return { hasBuiltInFeed: true, builtInRepo };
+    } catch {
+      return { hasBuiltInFeed: false, builtInRepo: '' };
+    }
+  }
+
   function readUpdateConfig() {
+    const builtIn = readBuiltInUpdateFeed();
     try {
       if (fs.existsSync(UPDATE_CONFIG_PATH)) {
         const parsed = JSON.parse(fs.readFileSync(UPDATE_CONFIG_PATH, 'utf8'));
@@ -250,15 +271,24 @@ function registerDesktopIpc() {
           repo,
           autoCheck: parsed.autoCheck !== false,
           autoDownload: Boolean(parsed.autoDownload),
+          hasBuiltInFeed: builtIn.hasBuiltInFeed,
+          builtInRepo: builtIn.builtInRepo,
         };
       }
     } catch {
       // Return defaults if config file is missing or corrupt
     }
-    return { repo: '', autoCheck: true, autoDownload: false };
+    return {
+      repo: '',
+      autoCheck: true,
+      autoDownload: false,
+      hasBuiltInFeed: builtIn.hasBuiltInFeed,
+      builtInRepo: builtIn.builtInRepo,
+    };
   }
 
   function writeUpdateConfig(next) {
+    const builtIn = readBuiltInUpdateFeed();
     const cleanRepo =
       typeof next.repo === 'string' && next.repo.trim()
         ? next.repo.trim()
@@ -266,13 +296,17 @@ function registerDesktopIpc() {
     if (cleanRepo && !REPO_PATTERN.test(cleanRepo)) {
       throw new Error('Use the format owner/repository (for example: yourname/DeskBill).');
     }
-    const config = {
+    const stored = {
       repo: cleanRepo,
       autoCheck: next.autoCheck !== false,
       autoDownload: Boolean(next.autoDownload),
     };
-    atomicWriteFile(UPDATE_CONFIG_PATH, JSON.stringify(config, null, 2));
-    return config;
+    atomicWriteFile(UPDATE_CONFIG_PATH, JSON.stringify(stored, null, 2));
+    return {
+      ...stored,
+      hasBuiltInFeed: builtIn.hasBuiltInFeed,
+      builtInRepo: builtIn.builtInRepo,
+    };
   }
 
   function sendUpdateEvent(payload) {
@@ -283,17 +317,27 @@ function registerDesktopIpc() {
   }
 
   function configureAutoUpdater(config) {
-    if (!autoUpdater || !config.repo) return false;
-    const [owner, repo] = config.repo.split('/');
-    if (!owner || !repo) return false;
-    autoUpdater.autoDownload = config.autoDownload;
-    autoUpdater.autoInstallOnAppQuit = true;
-    autoUpdater.setFeedURL({
-      provider: 'github',
-      owner,
-      repo,
-    });
-    return true;
+    if (!autoUpdater) return false;
+    const effectiveRepo = config.repo || config.builtInRepo || '';
+    if (effectiveRepo && REPO_PATTERN.test(effectiveRepo)) {
+      const [owner, repo] = effectiveRepo.split('/');
+      if (owner && repo) {
+        autoUpdater.autoDownload = config.autoDownload;
+        autoUpdater.autoInstallOnAppQuit = true;
+        autoUpdater.setFeedURL({
+          provider: 'github',
+          owner,
+          repo,
+        });
+        return true;
+      }
+    }
+    if (config.hasBuiltInFeed) {
+      autoUpdater.autoDownload = config.autoDownload;
+      autoUpdater.autoInstallOnAppQuit = true;
+      return true;
+    }
+    return false;
   }
 
   if (autoUpdater) {

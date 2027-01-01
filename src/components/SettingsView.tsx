@@ -296,9 +296,10 @@ export function SettingsView({
       return `Update${updateState?.version ? ` v${updateState.version}` : ''} downloaded and ready to install.`;
     if (st === 'needs-repo') return 'Enter a GitHub repository (owner/repo) to enable automatic updates.';
     if (st === 'error') return updateState?.message || 'Could not check for updates.';
-    return updateConfig?.repo
-      ? `Checks ${updateConfig.repo} releases for new versions.`
-      : 'Connect a GitHub repository below to enable automatic updates.';
+    const activeRepo = updateConfig?.repo || updateConfig?.builtInRepo || '';
+    if (activeRepo) return `Checks ${activeRepo} releases automatically for new versions.`;
+    if (updateConfig?.hasBuiltInFeed) return 'Checks automatically for new versions.';
+    return 'Connect a GitHub repository below to enable automatic updates.';
   })();
 
   return (
@@ -905,7 +906,9 @@ export function SettingsView({
             {currentUser.role === 'admin' && (
               <div className="space-y-1.5">
                 <label htmlFor="update-repo" className={LABEL_CLASS}>
-                  GitHub Repository (owner/repo)
+                  {updateConfig?.hasBuiltInFeed
+                    ? 'Custom GitHub Repository (Optional override)'
+                    : 'GitHub Repository (owner/repo)'}
                 </label>
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                   <input
@@ -913,7 +916,7 @@ export function SettingsView({
                     type="text"
                     value={repoDraft}
                     onChange={(e) => setRepoDraft(e.target.value)}
-                    placeholder="your-username/deskbill"
+                    placeholder={updateConfig?.builtInRepo || 'your-username/deskbill'}
                     className={`${INPUT_CLASS} font-mono sm:max-w-xs`}
                   />
                   <button
@@ -927,7 +930,9 @@ export function SettingsView({
                   </button>
                 </div>
                 <p className="text-[11px] text-[#6b7280]">
-                  Push a release tag like <span className="font-mono">v1.1.0</span> to publish a new installer and notify desktop users.
+                  {updateConfig?.hasBuiltInFeed
+                    ? 'Built-in updates are already configured automatically. Leave blank unless you move this app to a different repository.'
+                    : <>Push a release tag like <span className="font-mono">v1.1.0</span> to publish a new installer and notify desktop users.</>}
                 </p>
               </div>
             )}

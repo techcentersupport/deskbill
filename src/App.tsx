@@ -381,7 +381,7 @@ export default function App() {
           const cfg = await desktopRuntime.getUpdateConfig();
           if (!active) return;
           setUpdateConfig(cfg);
-          if (cfg.autoCheck && cfg.repo && desktopRuntime.checkForUpdates) {
+          if (cfg.autoCheck && (cfg.repo || cfg.hasBuiltInFeed) && desktopRuntime.checkForUpdates) {
             startupTimer = window.setTimeout(() => {
               if (!active) return;
               void desktopRuntime.checkForUpdates?.().catch(() => {

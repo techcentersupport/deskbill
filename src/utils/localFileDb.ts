@@ -52,6 +52,8 @@ export interface DesktopUpdateConfig {
   repo: string;
   autoCheck: boolean;
   autoDownload: boolean;
+  hasBuiltInFeed?: boolean;
+  builtInRepo?: string;
 }
 
 export interface DesktopUpdateEvent {

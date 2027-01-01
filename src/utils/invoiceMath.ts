@@ -296,7 +296,7 @@ export function buildStandaloneInvoiceHtml(invoice: Invoice, profile: BusinessPr
   <title>${docLabel} ${escapeHtml(invoice.invoiceNumber)}</title>
   <style>
     body { margin: 0; padding: 32px 16px; background: #f6f7f9; color: #111827; font-family: 'Manrope', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.45; }
-    .sheet { max-width: 816px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e5eb; padding: 44px; }
+    .sheet { max-width: 816px; margin: 0 auto; background: #ffffff; padding: 44px; }
     .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
     .avoid-break { break-inside: avoid; page-break-inside: avoid; }
     thead { display: table-header-group; }
