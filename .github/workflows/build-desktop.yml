@@ -44,6 +44,9 @@ jobs:
           Copy-Item -Recurse dist electron/dist
           Copy-Item public/pwa-512x512.png electron/assets/icon.png
 
+      - name: Configure auto-update metadata for this GitHub repo
+        run: node -e "const fs=require('fs');const [owner,repo]=(process.env.GITHUB_REPOSITORY||'').split('/');if(!owner||!repo){throw new Error('Missing GITHUB_REPOSITORY');}const p='electron/package.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.build.publish=[{provider:'github',owner,repo,releaseType:'release'}];fs.writeFileSync(p,JSON.stringify(j,null,2));"
+
       - name: Build Windows EXE (Installer + Portable + Auto-Update Metadata)
         working-directory: electron
         run: |
@@ -83,6 +86,9 @@ jobs:
           mkdir -p electron/assets
           cp -R dist electron/dist
           cp public/pwa-512x512.png electron/assets/icon.png
+
+      - name: Configure auto-update metadata for this GitHub repo
+        run: node -e "const fs=require('fs');const [owner,repo]=(process.env.GITHUB_REPOSITORY||'').split('/');if(!owner||!repo){throw new Error('Missing GITHUB_REPOSITORY');}const p='electron/package.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.build.publish=[{provider:'github',owner,repo,releaseType:'release'}];fs.writeFileSync(p,JSON.stringify(j,null,2));"
 
       - name: Build macOS PKG, DMG, and ZIP (Apple Silicon + Intel)
         working-directory: electron
