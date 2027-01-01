@@ -5,6 +5,7 @@ import type {
   Invoice,
   InvoiceStatus,
   PaymentTerms,
+  QuoteStatus,
 } from '../types';
 
 export function generateId(prefix = 'id'): string {
@@ -138,6 +139,28 @@ export function getStatusLabel(status: InvoiceStatus): string {
   }
 }
 
+export function isQuoteDocument(doc: Invoice): boolean {
+  return doc.documentType === 'quote';
+}
+
+export function getQuoteStatus(doc: Invoice): QuoteStatus {
+  return doc.quoteStatus || 'draft';
+}
+
+export function getQuoteStatusLabel(status: QuoteStatus, converted = false): string {
+  if (converted) return 'Converted';
+  switch (status) {
+    case 'draft':
+      return 'Draft';
+    case 'sent':
+      return 'Sent';
+    case 'approved':
+      return 'Approved';
+    case 'declined':
+      return 'Declined';
+  }
+}
+
 export function calculateInvoiceTotals(invoice: Invoice): ComputedTotals {
   const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
@@ -210,8 +233,42 @@ export function buildStandaloneInvoiceHtml(invoice: Invoice, profile: BusinessPr
   const totals = calculateInvoiceTotals(invoice);
   const currency = profile.currency || 'USD';
   const accent = /^#[0-9a-fA-F]{6}$/.test(profile.invoiceAccent) ? profile.invoiceAccent : '#1d4ed8';
+  const isQuote = isQuoteDocument(invoice);
   const status = getEffectiveStatus(invoice);
+  const qStatus = getQuoteStatus(invoice);
+  const statusText = isQuote
+    ? getQuoteStatusLabel(qStatus, Boolean(invoice.convertedToInvoiceId))
+    : getStatusLabel(status);
+  const statusColor = isQuote
+    ? invoice.convertedToInvoiceId || qStatus === 'approved'
+      ? '#15803d'
+      : qStatus === 'declined'
+        ? '#b91c1c'
+        : qStatus === 'sent'
+          ? '#b45309'
+          : '#4b5563'
+    : status === 'paid'
+      ? '#15803d'
+      : status === 'overdue'
+        ? '#b91c1c'
+        : status === 'sent'
+          ? '#b45309'
+          : '#4b5563';
+  const docLabel = isQuote ? 'Quote' : 'Invoice';
+  const dueLabel = isQuote ? 'Valid Until' : 'Due Date';
+  const summaryLabel = isQuote ? 'Quote Total' : status === 'paid' ? 'Total Paid' : 'Balance Due';
+  const summaryAmount = isQuote || status === 'paid' ? totals.total : totals.balanceDue;
   const safeLogo = sanitizeImageDataUrl(profile.logoDataUrl);
+  const balanceColor = !isQuote && status === 'paid' ? '#15803d' : accent;
+
+  const senderLines = [
+    profile.address,
+    [profile.phone, profile.email].filter(Boolean).join('  ·  '),
+    [profile.website, profile.taxId ? `Tax ID: ${profile.taxId}` : ''].filter(Boolean).join('  ·  '),
+  ]
+    .filter(Boolean)
+    .map((line) => `<div>${escapeHtml(line)}</div>`)
+    .join('');
 
   const rowsHtml = invoice.items
     .map((item) => {
@@ -220,13 +277,13 @@ export function buildStandaloneInvoiceHtml(invoice: Invoice, profile: BusinessPr
       const lineTotal = Math.round(qty * rate * 100) / 100;
       return `
         <tr>
-          <td style="padding:12px 0;border-bottom:1px solid #e5e7eb;vertical-align:top;">
-            <div style="font-weight:600;color:#111827;">${escapeHtml(item.description || 'Service')}</div>
-            ${item.details ? `<div style="margin-top:3px;font-size:12px;color:#4b5563;white-space:pre-line;">${escapeHtml(item.details)}</div>` : ''}
+          <td style="padding:10px 14px 10px 0;border-bottom:1px solid #e5e7eb;vertical-align:top;">
+            <div style="font-weight:600;color:#111827;">${escapeHtml(item.description || 'Service')}${invoice.taxEnabled && item.taxable ? ` <span style="font-weight:400;font-size:11px;color:#6b7280;">(taxable)</span>` : ''}</div>
+            ${item.details ? `<div style="margin-top:2px;font-size:12px;color:#4b5563;white-space:pre-line;">${escapeHtml(item.details)}</div>` : ''}
           </td>
-          <td style="padding:12px 8px;border-bottom:1px solid #e5e7eb;text-align:right;font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums;vertical-align:top;white-space:nowrap;">${escapeHtml(String(qty))} ${escapeHtml(getUnitLabel(item.unit))}</td>
-          <td style="padding:12px 8px;border-bottom:1px solid #e5e7eb;text-align:right;font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums;vertical-align:top;white-space:nowrap;">${escapeHtml(formatCurrency(rate, currency))}</td>
-          <td style="padding:12px 0;border-bottom:1px solid #e5e7eb;text-align:right;font-weight:600;font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums;vertical-align:top;white-space:nowrap;">${escapeHtml(formatCurrency(lineTotal, currency))}</td>
+          <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;text-align:right;font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums;vertical-align:top;white-space:nowrap;">${escapeHtml(String(qty))} ${escapeHtml(getUnitLabel(item.unit))}</td>
+          <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;text-align:right;font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums;vertical-align:top;white-space:nowrap;">${escapeHtml(formatCurrency(rate, currency))}</td>
+          <td style="padding:10px 0 10px 8px;border-bottom:1px solid #e5e7eb;text-align:right;font-weight:600;font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums;vertical-align:top;white-space:nowrap;">${escapeHtml(formatCurrency(lineTotal, currency))}</td>
         </tr>`;
     })
     .join('');
@@ -236,53 +293,57 @@ export function buildStandaloneInvoiceHtml(invoice: Invoice, profile: BusinessPr
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Invoice ${escapeHtml(invoice.invoiceNumber)}</title>
+  <title>${docLabel} ${escapeHtml(invoice.invoiceNumber)}</title>
   <style>
-    body { margin: 0; padding: 32px 16px; background: #f6f7f9; color: #111827; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.5; }
-    .sheet { max-width: 780px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e5eb; padding: 48px; }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+    body { margin: 0; padding: 32px 16px; background: #f6f7f9; color: #111827; font-family: 'Manrope', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.45; }
+    .sheet { max-width: 816px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e5eb; padding: 44px; }
+    .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+    .avoid-break { break-inside: avoid; page-break-inside: avoid; }
+    thead { display: table-header-group; }
+    tr { break-inside: avoid; page-break-inside: avoid; }
     @media print {
-      @page { margin: 0.45in; }
-      body { padding: 0; background: #fff; }
+      @page { size: letter; margin: 0.45in 0.5in; }
+      body { padding: 0; background: #fff; font-size: 11pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
       .sheet { border: none; padding: 0; max-width: none; }
     }
   </style>
 </head>
 <body>
   <main class="sheet">
-    <header style="display:flex;justify-content:space-between;align-items:flex-start;gap:24px;padding-bottom:28px;border-bottom:2px solid ${accent};">
-      <div>
-        ${safeLogo ? `<img src="${safeLogo}" alt="Logo" style="max-height:48px;max-width:180px;object-fit:contain;margin-bottom:10px;display:block;" />` : ''}
-        <div style="font-size:22px;font-weight:700;letter-spacing:-0.02em;">${escapeHtml(profile.fullName || 'Your Name')}</div>
-        ${profile.businessSubtitle ? `<div style="font-size:13px;color:#4b5563;margin-top:2px;">${escapeHtml(profile.businessSubtitle)}</div>` : ''}
-        <div style="font-size:12px;color:#4b5563;margin-top:10px;white-space:pre-line;">${escapeHtml(
-          [profile.address, profile.phone, profile.email, profile.website, profile.taxId ? `Tax ID: ${profile.taxId}` : '']
-            .filter(Boolean)
-            .join('\n')
-        )}</div>
+    <header class="avoid-break" style="display:flex;justify-content:space-between;align-items:flex-start;gap:28px;padding-bottom:20px;border-bottom:2px solid ${accent};">
+      <div style="min-width:0;flex:1;">
+        ${safeLogo ? `<img src="${safeLogo}" alt="Logo" style="height:auto;max-height:88px;width:auto;max-width:280px;object-fit:contain;object-position:left;margin-bottom:12px;display:block;" />` : ''}
+        <div style="font-size:22px;font-weight:700;letter-spacing:-0.02em;line-height:1.2;">${escapeHtml(profile.fullName || 'Your Name')}</div>
+        ${profile.businessSubtitle ? `<div style="font-size:13px;font-weight:500;color:#374151;margin-top:2px;">${escapeHtml(profile.businessSubtitle)}</div>` : ''}
+        ${senderLines ? `<div style="font-size:12px;color:#4b5563;margin-top:8px;white-space:pre-line;">${senderLines}</div>` : ''}
       </div>
-      <div style="text-align:right;">
-        <div style="font-size:28px;font-weight:700;letter-spacing:-0.03em;color:${accent};">Invoice</div>
-        <div class="mono" style="font-size:14px;font-weight:600;margin-top:4px;">${escapeHtml(invoice.invoiceNumber)}</div>
-        <div style="font-size:12px;color:#4b5563;margin-top:6px;">Status: ${escapeHtml(getStatusLabel(status))}</div>
+      <div style="text-align:right;min-width:190px;flex-shrink:0;">
+        <div style="font-size:30px;font-weight:700;letter-spacing:-0.03em;line-height:1;color:${accent};">${docLabel}</div>
+        <div class="mono" style="font-size:14px;font-weight:600;margin-top:6px;">${escapeHtml(invoice.invoiceNumber)}</div>
+        <div style="font-size:12px;font-weight:600;color:${statusColor};margin-top:4px;">${escapeHtml(statusText)}</div>
+        <div style="margin-top:12px;padding-top:8px;border-top:1px solid #e5e7eb;">
+          <div style="font-size:11px;color:#6b7280;">${summaryLabel}</div>
+          <div class="mono" style="font-size:18px;font-weight:700;color:${balanceColor};">${escapeHtml(formatCurrency(summaryAmount, currency))}</div>
+        </div>
       </div>
     </header>
 
-    <section style="display:flex;justify-content:space-between;gap:24px;margin:28px 0 32px;flex-wrap:wrap;">
-      <div style="min-width:220px;">
-        <div style="font-size:11px;font-weight:600;color:#6b7280;margin-bottom:6px;">Bill To</div>
-        <div style="font-size:15px;font-weight:600;">${escapeHtml(invoice.clientName || 'Client Name')}</div>
+    <section class="avoid-break" style="display:grid;grid-template-columns:1.25fr 1fr;gap:28px;margin:20px 0;padding-bottom:20px;border-bottom:1px solid #e5e7eb;">
+      <div>
+        <div style="font-size:11px;font-weight:600;color:#6b7280;margin-bottom:4px;">${isQuote ? 'Prepared For' : 'Bill To'}</div>
+        <div style="font-size:14px;font-weight:600;">${escapeHtml(invoice.clientName || 'Client Name')}</div>
         ${invoice.clientCompany ? `<div style="font-size:13px;color:#374151;">${escapeHtml(invoice.clientCompany)}</div>` : ''}
-        <div style="font-size:13px;color:#4b5563;margin-top:4px;white-space:pre-line;">${escapeHtml(
+        <div style="font-size:12px;color:#4b5563;margin-top:4px;white-space:pre-line;">${escapeHtml(
           [invoice.clientAddress, invoice.clientPhone, invoice.clientEmail].filter(Boolean).join('\n')
         )}</div>
       </div>
-      <div style="min-width:220px;">
-        <table style="width:100%;font-size:13px;border-collapse:collapse;">
-          <tr><td style="padding:3px 16px 3px 0;color:#6b7280;">Issue Date</td><td class="mono" style="text-align:right;padding:3px 0;">${escapeHtml(formatDisplayDate(invoice.issueDate))}</td></tr>
-          <tr><td style="padding:3px 16px 3px 0;color:#6b7280;">Due Date</td><td class="mono" style="text-align:right;padding:3px 0;font-weight:600;">${escapeHtml(formatDisplayDate(invoice.dueDate))}</td></tr>
-          <tr><td style="padding:3px 16px 3px 0;color:#6b7280;">Terms</td><td style="text-align:right;padding:3px 0;">${escapeHtml(getTermsLabel(invoice.paymentTerms))}</td></tr>
-          ${invoice.reference ? `<tr><td style="padding:3px 16px 3px 0;color:#6b7280;">Reference</td><td class="mono" style="text-align:right;padding:3px 0;">${escapeHtml(invoice.reference)}</td></tr>` : ''}
+      <div style="justify-self:end;min-width:220px;">
+        <table style="width:100%;font-size:12px;border-collapse:collapse;">
+          <tr><td style="padding:3px 18px 3px 0;color:#6b7280;">Issue Date</td><td class="mono" style="text-align:right;padding:3px 0;">${escapeHtml(formatDisplayDate(invoice.issueDate))}</td></tr>
+          <tr><td style="padding:3px 18px 3px 0;color:#6b7280;">${dueLabel}</td><td class="mono" style="text-align:right;padding:3px 0;font-weight:600;">${escapeHtml(formatDisplayDate(invoice.dueDate))}</td></tr>
+          ${!isQuote ? `<tr><td style="padding:3px 18px 3px 0;color:#6b7280;">Terms</td><td style="text-align:right;padding:3px 0;">${escapeHtml(getTermsLabel(invoice.paymentTerms))}</td></tr>` : ''}
+          ${invoice.sourceQuoteNumber ? `<tr><td style="padding:3px 18px 3px 0;color:#6b7280;">From Quote</td><td class="mono" style="text-align:right;padding:3px 0;">${escapeHtml(invoice.sourceQuoteNumber)}</td></tr>` : ''}
+          ${invoice.reference ? `<tr><td style="padding:3px 18px 3px 0;color:#6b7280;">Reference</td><td class="mono" style="text-align:right;padding:3px 0;">${escapeHtml(invoice.reference)}</td></tr>` : ''}
         </table>
       </div>
     </section>
@@ -290,31 +351,29 @@ export function buildStandaloneInvoiceHtml(invoice: Invoice, profile: BusinessPr
     <table style="width:100%;border-collapse:collapse;font-size:13px;">
       <thead>
         <tr>
-          <th style="text-align:left;padding:0 0 10px;border-bottom:1px solid #111827;font-size:11px;font-weight:600;color:#4b5563;">Description</th>
-          <th style="text-align:right;padding:0 8px 10px;border-bottom:1px solid #111827;font-size:11px;font-weight:600;color:#4b5563;">Qty</th>
-          <th style="text-align:right;padding:0 8px 10px;border-bottom:1px solid #111827;font-size:11px;font-weight:600;color:#4b5563;">Rate</th>
-          <th style="text-align:right;padding:0 0 10px;border-bottom:1px solid #111827;font-size:11px;font-weight:600;color:#4b5563;">Amount</th>
+          <th style="width:54%;text-align:left;padding:0 14px 8px 0;border-bottom:2px solid ${accent};font-size:11px;font-weight:600;color:#111827;">Description</th>
+          <th style="width:14%;text-align:right;padding:0 8px 8px;border-bottom:2px solid ${accent};font-size:11px;font-weight:600;color:#111827;">Qty</th>
+          <th style="width:15%;text-align:right;padding:0 8px 8px;border-bottom:2px solid ${accent};font-size:11px;font-weight:600;color:#111827;">Rate</th>
+          <th style="width:17%;text-align:right;padding:0 0 8px 8px;border-bottom:2px solid ${accent};font-size:11px;font-weight:600;color:#111827;">Amount</th>
         </tr>
       </thead>
       <tbody>${rowsHtml}</tbody>
     </table>
 
-    <section style="display:flex;justify-content:flex-end;margin-top:24px;">
-      <table style="width:280px;border-collapse:collapse;font-size:13px;">
-        <tr><td style="padding:5px 0;color:#4b5563;">Subtotal</td><td class="mono" style="text-align:right;padding:5px 0;">${escapeHtml(formatCurrency(totals.subtotal, currency))}</td></tr>
-        ${totals.discountAmount > 0 ? `<tr><td style="padding:5px 0;color:#4b5563;">Discount${invoice.discountType === 'percent' ? ` (${escapeHtml(String(invoice.discountValue))}%)` : ''}</td><td class="mono" style="text-align:right;padding:5px 0;">-${escapeHtml(formatCurrency(totals.discountAmount, currency))}</td></tr>` : ''}
-        ${invoice.taxEnabled && invoice.taxRate > 0 ? `<tr><td style="padding:5px 0;color:#4b5563;">Tax (${escapeHtml(String(invoice.taxRate))}%)</td><td class="mono" style="text-align:right;padding:5px 0;">${escapeHtml(formatCurrency(totals.taxAmount, currency))}</td></tr>` : ''}
-        <tr><td style="padding:10px 0 6px;border-top:1px solid #111827;font-weight:700;font-size:14px;">Total</td><td class="mono" style="text-align:right;padding:10px 0 6px;border-top:1px solid #111827;font-weight:700;font-size:14px;">${escapeHtml(formatCurrency(totals.total, currency))}</td></tr>
-        ${totals.amountPaid > 0 ? `<tr><td style="padding:4px 0;color:#15803d;">Paid${invoice.paidDate ? ` (${escapeHtml(formatDisplayDate(invoice.paidDate))})` : ''}</td><td class="mono" style="text-align:right;padding:4px 0;color:#15803d;">-${escapeHtml(formatCurrency(totals.amountPaid, currency))}</td></tr>` : ''}
-        <tr><td style="padding:10px 0 0;border-top:1px solid #e5e7eb;font-weight:700;font-size:15px;color:${accent};">Balance Due</td><td class="mono" style="text-align:right;padding:10px 0 0;border-top:1px solid #e5e7eb;font-weight:700;font-size:15px;color:${accent};">${escapeHtml(formatCurrency(totals.balanceDue, currency))}</td></tr>
+    <section class="avoid-break" style="display:grid;grid-template-columns:1.15fr 260px;gap:28px;align-items:start;margin-top:24px;">
+      <div style="font-size:12px;color:#4b5563;display:grid;gap:12px;">
+        ${!isQuote && invoice.paymentInstructions ? `<div><div style="font-weight:600;color:#111827;margin-bottom:2px;">Payment Instructions</div><div style="white-space:pre-line;">${escapeHtml(invoice.paymentInstructions)}</div></div>` : ''}
+        ${invoice.notes ? `<div><div style="font-weight:600;color:#111827;margin-bottom:2px;">Notes</div><div style="white-space:pre-line;">${escapeHtml(invoice.notes)}</div></div>` : ''}
+      </div>
+      <table style="width:100%;border-collapse:collapse;font-size:13px;">
+        <tr><td style="padding:4px 0;color:#4b5563;">Subtotal</td><td class="mono" style="text-align:right;padding:4px 0;">${escapeHtml(formatCurrency(totals.subtotal, currency))}</td></tr>
+        ${totals.discountAmount > 0 ? `<tr><td style="padding:4px 0;color:#4b5563;">Discount${invoice.discountType === 'percent' ? ` (${escapeHtml(String(invoice.discountValue))}%)` : ''}</td><td class="mono" style="text-align:right;padding:4px 0;">-${escapeHtml(formatCurrency(totals.discountAmount, currency))}</td></tr>` : ''}
+        ${invoice.taxEnabled && invoice.taxRate > 0 ? `<tr><td style="padding:4px 0;color:#4b5563;">Tax (${escapeHtml(String(invoice.taxRate))}%)</td><td class="mono" style="text-align:right;padding:4px 0;">${escapeHtml(formatCurrency(totals.taxAmount, currency))}</td></tr>` : ''}
+        <tr><td style="padding:8px 0 6px;border-top:1px solid #111827;font-weight:700;">Total</td><td class="mono" style="text-align:right;padding:8px 0 6px;border-top:1px solid #111827;font-weight:700;">${escapeHtml(formatCurrency(totals.total, currency))}</td></tr>
+        ${!isQuote && totals.amountPaid > 0 ? `<tr><td style="padding:4px 0;color:#15803d;">Paid${invoice.paidDate ? ` (${escapeHtml(formatDisplayDate(invoice.paidDate))})` : ''}</td><td class="mono" style="text-align:right;padding:4px 0;color:#15803d;">-${escapeHtml(formatCurrency(totals.amountPaid, currency))}</td></tr>` : ''}
+        <tr><td style="padding:8px 0 0;border-top:2px solid ${accent};font-weight:700;font-size:15px;color:${balanceColor};">${isQuote ? 'Quote Total' : 'Balance Due'}</td><td class="mono" style="text-align:right;padding:8px 0 0;border-top:2px solid ${accent};font-weight:700;font-size:15px;color:${balanceColor};">${escapeHtml(formatCurrency(isQuote ? totals.total : totals.balanceDue, currency))}</td></tr>
       </table>
     </section>
-
-    ${(invoice.paymentInstructions || invoice.notes) ? `
-    <footer style="margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;font-size:12px;color:#4b5563;display:grid;gap:14px;">
-      ${invoice.paymentInstructions ? `<div><div style="font-weight:600;color:#111827;margin-bottom:4px;">Payment Instructions</div><div style="white-space:pre-line;">${escapeHtml(invoice.paymentInstructions)}</div></div>` : ''}
-      ${invoice.notes ? `<div><div style="font-weight:600;color:#111827;margin-bottom:4px;">Notes</div><div style="white-space:pre-line;">${escapeHtml(invoice.notes)}</div></div>` : ''}
-    </footer>` : ''}
   </main>
 </body>
 </html>`;
@@ -347,7 +406,9 @@ export function buildInvoicesCsv(invoices: Invoice[]): string {
     'Balance Due',
   ];
 
-  const rows = invoices.map((inv) => {
+  const rows = invoices
+    .filter((inv) => !isQuoteDocument(inv))
+    .map((inv) => {
     const totals = calculateInvoiceTotals(inv);
     return [
       inv.invoiceNumber,

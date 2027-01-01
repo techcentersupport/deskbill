@@ -58,15 +58,15 @@ export function LoginView({ profile, users, onSignIn }: LoginViewProps) {
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#f6f7f9] p-4">
       <div className="w-full max-w-[400px] rounded-lg border border-[#e2e5eb] bg-white p-7 sm:p-8">
-        <div className="mb-6 flex items-center gap-3">
+        <div className="mb-6">
           <img
             src={logoUrl}
             alt={brandName}
-            className="h-11 w-11 shrink-0 rounded-md object-contain mix-blend-multiply"
+            className="mb-4 block h-auto max-h-20 w-auto max-w-[240px] rounded-md object-contain object-left mix-blend-multiply"
           />
           <div className="min-w-0">
             <h1 className="truncate text-2xl font-bold tracking-tight text-[#111827]">{brandName}</h1>
-            <p className="text-xs text-[#4b5563]">
+            <p className="mt-0.5 text-xs text-[#4b5563]">
               Invoicing &amp; client billing
             </p>
           </div>

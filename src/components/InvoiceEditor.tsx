@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
+  ArrowRight,
   ArrowUp,
   Check,
   Copy,
@@ -21,6 +22,7 @@ import type {
   InvoiceStatus,
   LineItem,
   PaymentTerms,
+  QuoteStatus,
   ServiceItem,
 } from '../types';
 import {
@@ -29,6 +31,7 @@ import {
   computeDueDate,
   formatCurrency,
   generateId,
+  isQuoteDocument,
   todayISO,
   triggerDownload,
 } from '../utils/invoiceMath';
@@ -43,6 +46,8 @@ interface InvoiceEditorProps {
   services: ServiceItem[];
   onSaveInvoice: (invoice: Invoice, isNew: boolean) => void;
   onSaveClientFromInvoice: (client: Client) => void;
+  onConvertToInvoice?: (quote: Invoice, isNew: boolean) => void;
+  onOpenInvoice?: (invoiceId: string) => void;
   onBack: () => void;
 }
 
@@ -59,6 +64,8 @@ export function InvoiceEditor({
   services,
   onSaveInvoice,
   onSaveClientFromInvoice,
+  onConvertToInvoice,
+  onOpenInvoice,
   onBack,
 }: InvoiceEditorProps) {
   const [draft, setDraft] = useState<Invoice>(initialInvoice);
@@ -66,6 +73,7 @@ export function InvoiceEditor({
   const [savedNotice, setSavedNotice] = useState('');
   const [selectedServiceId, setSelectedServiceId] = useState('');
 
+  const isQuote = isQuoteDocument(draft);
   const currency = profile.currency || 'USD';
   const totals = calculateInvoiceTotals(draft);
 
@@ -244,13 +252,13 @@ export function InvoiceEditor({
             className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md px-2 py-1.5 text-xs font-medium text-[#4b5563] hover:bg-[#f3f4f6] hover:text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Invoices</span>
+            <span>{isQuote ? 'Quotes' : 'Invoices'}</span>
           </button>
           <span className="text-[#d1d5db]" aria-hidden="true">
             /
           </span>
           <span className="font-mono text-sm font-semibold tabular-nums text-[#111827] truncate">
-            {draft.invoiceNumber || 'New Invoice'}
+            {draft.invoiceNumber || (isQuote ? 'New Quote' : 'New Invoice')}
           </span>
           {savedNotice && (
             <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-[#15803d]">
@@ -300,6 +308,28 @@ export function InvoiceEditor({
             <span>Print / PDF</span>
           </button>
 
+          {isQuote && draft.convertedToInvoiceId && onOpenInvoice && (
+            <button
+              type="button"
+              onClick={() => onOpenInvoice(draft.convertedToInvoiceId!)}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md border border-[#bbf7d0] bg-[#f0fdf4] px-3 py-1.5 text-xs font-medium text-[#166534] hover:bg-[#dcfce7]"
+            >
+              <span>Open Invoice</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          )}
+
+          {isQuote && !draft.convertedToInvoiceId && onConvertToInvoice && (
+            <button
+              type="button"
+              onClick={() => onConvertToInvoice(draft, isNew)}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md bg-[#111827] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#1f2937]"
+            >
+              <ArrowRight className="h-3.5 w-3.5" />
+              <span>Convert to Invoice</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleSave}
@@ -318,11 +348,13 @@ export function InvoiceEditor({
           }`}
         >
           <section className="space-y-4 border-b border-[#e2e5eb] pb-6">
-            <h2 className="text-sm font-semibold text-[#111827]">Invoice Details</h2>
+            <h2 className="text-sm font-semibold text-[#111827]">
+              {isQuote ? 'Quote Details' : 'Invoice Details'}
+            </h2>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label htmlFor="inv-number" className={LABEL_CLASS}>
-                  Invoice Number
+                  {isQuote ? 'Quote Number' : 'Invoice Number'}
                 </label>
                 <input
                   id="inv-number"
@@ -336,17 +368,31 @@ export function InvoiceEditor({
                 <label htmlFor="inv-status" className={LABEL_CLASS}>
                   Status
                 </label>
-                <select
-                  id="inv-status"
-                  value={draft.status}
-                  onChange={(e) => handleStatusChange(e.target.value as InvoiceStatus)}
-                  className={INPUT_CLASS}
-                >
-                  <option value="draft">Draft</option>
-                  <option value="sent">Sent</option>
-                  <option value="overdue">Overdue</option>
-                  <option value="paid">Paid</option>
-                </select>
+                {isQuote ? (
+                  <select
+                    id="inv-status"
+                    value={draft.quoteStatus || 'draft'}
+                    onChange={(e) => patch('quoteStatus', e.target.value as QuoteStatus)}
+                    className={INPUT_CLASS}
+                  >
+                    <option value="draft">Draft</option>
+                    <option value="sent">Sent</option>
+                    <option value="approved">Approved</option>
+                    <option value="declined">Declined</option>
+                  </select>
+                ) : (
+                  <select
+                    id="inv-status"
+                    value={draft.status}
+                    onChange={(e) => handleStatusChange(e.target.value as InvoiceStatus)}
+                    className={INPUT_CLASS}
+                  >
+                    <option value="draft">Draft</option>
+                    <option value="sent">Sent</option>
+                    <option value="overdue">Overdue</option>
+                    <option value="paid">Paid</option>
+                  </select>
+                )}
               </div>
               <div>
                 <label htmlFor="inv-issue" className={LABEL_CLASS}>
@@ -360,27 +406,29 @@ export function InvoiceEditor({
                   className={`${INPUT_CLASS} font-mono tabular-nums`}
                 />
               </div>
-              <div>
-                <label htmlFor="inv-terms" className={LABEL_CLASS}>
-                  Payment Terms
-                </label>
-                <select
-                  id="inv-terms"
-                  value={draft.paymentTerms}
-                  onChange={(e) => handleTermsChange(e.target.value as PaymentTerms)}
-                  className={INPUT_CLASS}
-                >
-                  <option value="receipt">Due on Receipt</option>
-                  <option value="net7">Net 7</option>
-                  <option value="net15">Net 15</option>
-                  <option value="net30">Net 30</option>
-                  <option value="net60">Net 60</option>
-                  <option value="custom">Custom</option>
-                </select>
-              </div>
+              {!isQuote && (
+                <div>
+                  <label htmlFor="inv-terms" className={LABEL_CLASS}>
+                    Payment Terms
+                  </label>
+                  <select
+                    id="inv-terms"
+                    value={draft.paymentTerms}
+                    onChange={(e) => handleTermsChange(e.target.value as PaymentTerms)}
+                    className={INPUT_CLASS}
+                  >
+                    <option value="receipt">Due on Receipt</option>
+                    <option value="net7">Net 7</option>
+                    <option value="net15">Net 15</option>
+                    <option value="net30">Net 30</option>
+                    <option value="net60">Net 60</option>
+                    <option value="custom">Custom</option>
+                  </select>
+                </div>
+              )}
               <div>
                 <label htmlFor="inv-due" className={LABEL_CLASS}>
-                  Due Date
+                  {isQuote ? 'Valid Until' : 'Due Date'}
                 </label>
                 <input
                   id="inv-due"
@@ -388,12 +436,12 @@ export function InvoiceEditor({
                   value={draft.dueDate}
                   onChange={(e) => {
                     patch('dueDate', e.target.value);
-                    patch('paymentTerms', 'custom');
+                    if (!isQuote) patch('paymentTerms', 'custom');
                   }}
                   className={`${INPUT_CLASS} font-mono tabular-nums`}
                 />
               </div>
-              <div>
+              <div className={isQuote ? 'col-span-2' : ''}>
                 <label htmlFor="inv-ref" className={LABEL_CLASS}>
                   PO / Reference
                 </label>
@@ -722,26 +770,30 @@ export function InvoiceEditor({
                 />
               </div>
 
-              <div>
-                <label htmlFor="amount-paid" className={LABEL_CLASS}>
-                  Deposit / Amount Paid
-                </label>
-                <input
-                  id="amount-paid"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  disabled={draft.status === 'paid'}
-                  value={draft.status === 'paid' ? totals.total : draft.amountPaid}
-                  onChange={(e) => patch('amountPaid', parseFloat(e.target.value) || 0)}
-                  className={`${INPUT_CLASS} font-mono tabular-nums disabled:bg-[#f3f4f6]`}
-                />
-              </div>
+              {!isQuote && (
+                <div>
+                  <label htmlFor="amount-paid" className={LABEL_CLASS}>
+                    Deposit / Amount Paid
+                  </label>
+                  <input
+                    id="amount-paid"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    disabled={draft.status === 'paid'}
+                    value={draft.status === 'paid' ? totals.total : draft.amountPaid}
+                    onChange={(e) => patch('amountPaid', parseFloat(e.target.value) || 0)}
+                    className={`${INPUT_CLASS} font-mono tabular-nums disabled:bg-[#f3f4f6]`}
+                  />
+                </div>
+              )}
 
-              <div className="flex flex-col justify-end rounded-md bg-[#f6f7f9] px-3 py-2">
-                <span className="text-[11px] text-[#6b7280]">Balance Due</span>
+              <div className={`flex flex-col justify-end rounded-md bg-[#f6f7f9] px-3 py-2 ${isQuote ? 'col-span-2' : ''}`}>
+                <span className="text-[11px] text-[#6b7280]">
+                  {isQuote ? 'Quote Total' : 'Balance Due'}
+                </span>
                 <span className="font-mono text-sm font-semibold tabular-nums text-[#111827]">
-                  {formatCurrency(totals.balanceDue, currency)}
+                  {formatCurrency(isQuote ? totals.total : totals.balanceDue, currency)}
                 </span>
               </div>
             </div>
@@ -751,19 +803,23 @@ export function InvoiceEditor({
           </section>
 
           <section className="space-y-4">
-            <h2 className="text-sm font-semibold text-[#111827]">Notes & Payment Info</h2>
-            <div>
-              <label htmlFor="inv-pay-info" className={LABEL_CLASS}>
-                Payment Instructions
-              </label>
-              <textarea
-                id="inv-pay-info"
-                rows={3}
-                value={draft.paymentInstructions}
-                onChange={(e) => patch('paymentInstructions', e.target.value)}
-                className={INPUT_CLASS}
-              />
-            </div>
+            <h2 className="text-sm font-semibold text-[#111827]">
+              {isQuote ? 'Quote Notes' : 'Notes & Payment Info'}
+            </h2>
+            {!isQuote && (
+              <div>
+                <label htmlFor="inv-pay-info" className={LABEL_CLASS}>
+                  Payment Instructions
+                </label>
+                <textarea
+                  id="inv-pay-info"
+                  rows={3}
+                  value={draft.paymentInstructions}
+                  onChange={(e) => patch('paymentInstructions', e.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </div>
+            )}
             <div>
               <label htmlFor="inv-notes" className={LABEL_CLASS}>
                 Notes

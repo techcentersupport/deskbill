@@ -35,6 +35,8 @@ export const DEFAULT_PROFILE: BusinessProfile = {
   currency: 'USD',
   invoicePrefix: 'INV-',
   nextInvoiceNumber: 1001,
+  quotePrefix: 'QT-',
+  nextQuoteNumber: 1001,
   invoiceAccent: '#1d4ed8',
   logoDataUrl: '',
 };
@@ -220,6 +222,69 @@ export function createBlankInvoice(profile: BusinessProfile, client?: Client): I
     amountPaid: 0,
     notes: profile.defaultNotes,
     paymentInstructions: profile.paymentInstructions,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function createBlankQuote(profile: BusinessProfile, client?: Client): Invoice {
+  const issueDate = todayISO();
+  return {
+    id: generateId('qt'),
+    documentType: 'quote',
+    invoiceNumber: formatInvoiceNumber(profile.quotePrefix || 'QT-', profile.nextQuoteNumber || 1001),
+    status: 'draft',
+    quoteStatus: 'draft',
+    issueDate,
+    dueDate: addDaysISO(issueDate, 30),
+    paidDate: '',
+    paymentTerms: 'custom',
+    reference: '',
+    clientId: client?.id || '',
+    clientName: client?.name || '',
+    clientCompany: client?.company || '',
+    clientEmail: client?.email || '',
+    clientPhone: client?.phone || '',
+    clientAddress: client?.address || '',
+    items: [createBlankLineItem(profile.defaultHourlyRate)],
+    taxEnabled: profile.defaultTaxRate > 0,
+    taxRate: profile.defaultTaxRate,
+    discountType: 'fixed',
+    discountValue: 0,
+    amountPaid: 0,
+    notes: 'Estimate valid for 30 days. Final total reflects approved parts and labor.',
+    paymentInstructions: profile.paymentInstructions,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function convertQuoteToInvoice(quote: Invoice, profile: BusinessProfile): Invoice {
+  const issueDate = todayISO();
+  const terms = profile.defaultTerms || 'net15';
+  return {
+    id: generateId('inv'),
+    documentType: 'invoice',
+    invoiceNumber: formatInvoiceNumber(profile.invoicePrefix || 'INV-', profile.nextInvoiceNumber || 1001),
+    status: 'draft',
+    sourceQuoteNumber: quote.invoiceNumber,
+    issueDate,
+    dueDate: computeDueDate(issueDate, terms, issueDate),
+    paidDate: '',
+    paymentTerms: terms,
+    reference: quote.reference,
+    clientId: quote.clientId,
+    clientName: quote.clientName,
+    clientCompany: quote.clientCompany,
+    clientEmail: quote.clientEmail,
+    clientPhone: quote.clientPhone,
+    clientAddress: quote.clientAddress,
+    items: quote.items.map((item) => ({ ...item, id: generateId('li') })),
+    taxEnabled: quote.taxEnabled,
+    taxRate: quote.taxRate,
+    discountType: quote.discountType,
+    discountValue: quote.discountValue,
+    amountPaid: 0,
+    notes: profile.defaultNotes || quote.notes,
+    paymentInstructions: profile.paymentInstructions || quote.paymentInstructions,
     updatedAt: new Date().toISOString(),
   };
 }

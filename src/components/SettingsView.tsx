@@ -1,14 +1,11 @@
-import { useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  Archive,
   Check,
   Download,
-  FileSpreadsheet,
-  FolderOpen,
-  HardDrive,
   RefreshCw,
   Save,
   Trash2,
-  Unlink,
   Upload,
 } from 'lucide-react';
 import type {
@@ -31,9 +28,12 @@ import {
   isValidHexColor,
   normalizeHexColor,
 } from '../utils/branding';
-import { buildInvoicesCsv, formatInvoiceNumber, triggerDownload } from '../utils/invoiceMath';
-import { formatShortTimestamp } from '../utils/localFileDb';
-import { parseBackupBundle } from '../utils/storage';
+import { formatInvoiceNumber } from '../utils/invoiceMath';
+import {
+  type DesktopUpdateConfig,
+  type DesktopUpdateEvent,
+  formatShortTimestamp,
+} from '../utils/localFileDb';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export type LocalFileStatus = 'disconnected' | 'needs-permission' | 'connected' | 'saving' | 'error';
@@ -52,12 +52,20 @@ interface SettingsViewProps {
   fileLastSavedAt: string;
   fileError: string;
   lastBackupAt: string;
+  appVersion?: string;
+  updateConfig?: DesktopUpdateConfig;
+  updateState?: DesktopUpdateEvent;
+  onSaveUpdateConfig?: (cfg: DesktopUpdateConfig) => Promise<DesktopUpdateConfig>;
+  onCheckForUpdates?: () => Promise<DesktopUpdateEvent>;
+  onDownloadUpdate?: () => Promise<DesktopUpdateEvent>;
+  onInstallUpdate?: () => Promise<void>;
+  onOpenBackups: () => void;
   onCreateDataFile: () => Promise<void>;
   onOpenDataFile: () => Promise<void>;
   onReconnectDataFile: () => Promise<void>;
   onDisconnectDataFile: () => Promise<void>;
   onOpenDataFolder: (target?: 'data' | 'backups') => Promise<void>;
-  onDownloadBackup: () => Promise<void> | void;
+  onDownloadBackup: () => Promise<{ filename: string; path?: string; savedAt: string }> | void;
   onSaveProfile: (profile: BusinessProfile) => void;
   onUpdateUser: (user: UserAccount) => void;
   onImportBackup: (bundle: BackupBundle) => void;
@@ -82,24 +90,19 @@ const ACCENT_OPTIONS: { value: InvoiceAccent; label: string }[] = [
 export function SettingsView({
   currentUser,
   profile,
-  invoices,
   isDesktopExe,
-  desktopDataPath,
-  fsSupported,
   connectedFileName,
-  fileStatus,
-  fileLastSavedAt,
-  fileError,
   lastBackupAt,
-  onCreateDataFile,
-  onOpenDataFile,
-  onReconnectDataFile,
-  onDisconnectDataFile,
-  onOpenDataFolder,
-  onDownloadBackup,
+  appVersion,
+  updateConfig,
+  updateState,
+  onSaveUpdateConfig,
+  onCheckForUpdates,
+  onDownloadUpdate,
+  onInstallUpdate,
+  onOpenBackups,
   onSaveProfile,
   onUpdateUser,
-  onImportBackup,
   onResetAllData,
 }: SettingsViewProps) {
   const [form, setForm] = useState<BusinessProfile>(profile);
@@ -108,13 +111,20 @@ export function SettingsView({
   const [backupNotice, setBackupNotice] = useState('');
   const [backupError, setBackupError] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
+  const [repoDraft, setRepoDraft] = useState(updateConfig?.repo || '');
+  const [updateNotice, setUpdateNotice] = useState('');
+  const [updateError, setUpdateError] = useState('');
+  const [savingUpdateCfg, setSavingUpdateCfg] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [passwordNotice, setPasswordNotice] = useState('');
   const [passwordError, setPasswordError] = useState('');
   const [updatingPassword, setUpdatingPassword] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setRepoDraft(updateConfig?.repo || '');
+  }, [updateConfig?.repo]);
 
   const patch = <K extends keyof BusinessProfile>(field: K, value: BusinessProfile[K]) => {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -142,6 +152,8 @@ export function SettingsView({
       appBrandName: (form.appBrandName || '').trim(),
       invoiceAccent: safeColor,
       nextInvoiceNumber: Math.max(1, Math.floor(form.nextInvoiceNumber || 1)),
+      quotePrefix: form.quotePrefix || 'QT-',
+      nextQuoteNumber: Math.max(1, Math.floor(form.nextQuoteNumber || 1001)),
       defaultHourlyRate: Math.max(0, form.defaultHourlyRate || 0),
       defaultTaxRate: Math.max(0, form.defaultTaxRate || 0),
     });
@@ -162,8 +174,8 @@ export function SettingsView({
     reader.onload = () => {
       const img = new Image();
       img.onload = () => {
-        const maxW = 360;
-        const maxH = 120;
+        const maxW = 640;
+        const maxH = 240;
         let w = img.width;
         let h = img.height;
         const ratio = Math.min(maxW / w, maxH / h, 1);
@@ -180,48 +192,6 @@ export function SettingsView({
       img.src = String(reader.result || '');
     };
     reader.readAsDataURL(file);
-  };
-
-  const handleExportBackup = async () => {
-    await onDownloadBackup();
-    setBackupNotice(
-      isDesktopExe
-        ? 'Backup saved automatically to your DeskBill backups folder.'
-        : 'Dated backup file downloaded.'
-    );
-    setBackupError('');
-    setTimeout(() => setBackupNotice(''), 3500);
-  };
-
-  const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const bundle = parseBackupBundle(String(reader.result || ''));
-        onImportBackup(bundle);
-        setForm(bundle.profile);
-        setBackupNotice(
-          `Restored ${bundle.invoices.length} invoice${bundle.invoices.length === 1 ? '' : 's'} and ${bundle.clients.length} client${bundle.clients.length === 1 ? '' : 's'}.`
-        );
-        setBackupError('');
-      } catch (err) {
-        setBackupError(err instanceof Error ? err.message : 'Could not read backup file.');
-        setBackupNotice('');
-      }
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    };
-    reader.readAsText(file);
-  };
-
-  const handleExportCsv = () => {
-    const csv = buildInvoicesCsv(invoices);
-    triggerDownload(
-      csv,
-      `deskbill-invoices-${new Date().toISOString().slice(0, 10)}.csv`,
-      'text/csv;charset=utf-8'
-    );
   };
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
@@ -267,12 +237,76 @@ export function SettingsView({
     }
   };
 
+  const handleSaveRepo = async () => {
+    if (!onSaveUpdateConfig) return;
+    setUpdateError('');
+    setUpdateNotice('');
+    setSavingUpdateCfg(true);
+    try {
+      const saved = await onSaveUpdateConfig({
+        repo: repoDraft.trim(),
+        autoCheck: updateConfig?.autoCheck ?? true,
+        autoDownload: updateConfig?.autoDownload ?? false,
+      });
+      setRepoDraft(saved.repo);
+      setUpdateNotice(saved.repo ? 'Update source saved.' : 'Update source cleared.');
+      window.setTimeout(() => setUpdateNotice(''), 3000);
+    } catch (err) {
+      setUpdateError(
+        err instanceof Error ? err.message : 'Enter a valid GitHub repo like owner/repo.'
+      );
+    } finally {
+      setSavingUpdateCfg(false);
+    }
+  };
+
+  const handleToggleUpdatePref = async (field: 'autoCheck' | 'autoDownload', value: boolean) => {
+    if (!onSaveUpdateConfig) return;
+    setUpdateError('');
+    try {
+      await onSaveUpdateConfig({
+        repo: updateConfig?.repo || '',
+        autoCheck: field === 'autoCheck' ? value : (updateConfig?.autoCheck ?? true),
+        autoDownload: field === 'autoDownload' ? value : (updateConfig?.autoDownload ?? false),
+      });
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : 'Could not save update preference.');
+    }
+  };
+
+  const handleCheckUpdatesClick = async () => {
+    if (!onCheckForUpdates) return;
+    setUpdateError('');
+    setUpdateNotice('');
+    const result = await onCheckForUpdates();
+    if (result.status === 'error' || result.status === 'needs-repo') {
+      setUpdateError(result.message || 'Could not check for updates.');
+    }
+  };
+
+  const updateStatusText = (() => {
+    const st = updateState?.status || 'idle';
+    if (st === 'checking') return 'Checking for updates...';
+    if (st === 'up-to-date') return 'You are on the latest version.';
+    if (st === 'available')
+      return `Update available${updateState?.version ? `: v${updateState.version}` : ''}.`;
+    if (st === 'downloading')
+      return `Downloading update... ${Math.round(updateState?.percent || 0)}%`;
+    if (st === 'downloaded')
+      return `Update${updateState?.version ? ` v${updateState.version}` : ''} downloaded and ready to install.`;
+    if (st === 'needs-repo') return 'Enter a GitHub repository (owner/repo) to enable automatic updates.';
+    if (st === 'error') return updateState?.message || 'Could not check for updates.';
+    return updateConfig?.repo
+      ? `Checks ${updateConfig.repo} releases for new versions.`
+      : 'Connect a GitHub repository below to enable automatic updates.';
+  })();
+
   return (
     <div className="mx-auto max-w-[920px] space-y-6 p-4 sm:p-8">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-[#111827]">Settings & Backup</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-[#111827]">Settings</h1>
         <p className="mt-1 text-sm text-[#4b5563]">
-          Set your name, contact details, default rates, and keep backups right on your computer.
+          Customize your branding, letterhead, invoice defaults, and account password.
         </p>
       </div>
 
@@ -323,7 +357,7 @@ export function SettingsView({
                   <img
                     src={getSafeLogoUrl(form.logoDataUrl)}
                     alt="Uploaded logo preview"
-                    className="h-10 max-w-[160px] rounded border border-[#e2e5eb] bg-white object-contain p-1"
+                    className="h-16 max-w-[240px] rounded border border-[#e2e5eb] bg-white object-contain p-1.5"
                   />
                 )}
                 <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#d1d5db] bg-white px-3 py-2 text-xs font-medium text-[#111827] hover:bg-[#f3f4f6]">
@@ -394,11 +428,11 @@ export function SettingsView({
             </div>
 
             <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-4 rounded-md border border-[#e2e5eb] bg-[#f9fafb] px-4 py-3">
-              <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex items-center gap-3 min-w-0">
                 <img
                   src={getEffectiveLogoUrl(form)}
                   alt="Brand preview"
-                  className="h-7 w-7 shrink-0 rounded-md object-contain mix-blend-multiply"
+                  className="h-12 w-auto max-w-[160px] shrink-0 rounded-md object-contain mix-blend-multiply"
                 />
                 <span className="text-sm font-bold tracking-tight text-[#111827] truncate">
                   {form.appBrandName?.trim() || form.fullName?.trim() || DEFAULT_APP_NAME}
@@ -549,6 +583,36 @@ export function SettingsView({
               </span>
             </div>
             <div>
+              <label htmlFor="prof-qt-prefix" className={LABEL_CLASS}>
+                Quote Prefix
+              </label>
+              <input
+                id="prof-qt-prefix"
+                type="text"
+                value={form.quotePrefix ?? 'QT-'}
+                onChange={(e) => patch('quotePrefix', e.target.value)}
+                placeholder="QT-"
+                className={`${INPUT_CLASS} font-mono`}
+              />
+            </div>
+            <div>
+              <label htmlFor="prof-qt-next" className={LABEL_CLASS}>
+                Next Quote Number
+              </label>
+              <input
+                id="prof-qt-next"
+                type="number"
+                min="1"
+                step="1"
+                value={form.nextQuoteNumber ?? 1001}
+                onChange={(e) => patch('nextQuoteNumber', parseInt(e.target.value, 10) || 1)}
+                className={`${INPUT_CLASS} font-mono tabular-nums`}
+              />
+              <span className="mt-1 block font-mono text-[11px] text-[#6b7280]">
+                Preview: {formatInvoiceNumber(form.quotePrefix || 'QT-', form.nextQuoteNumber || 1001)}
+              </span>
+            </div>
+            <div>
               <label htmlFor="prof-currency" className={LABEL_CLASS}>
                 Currency
               </label>
@@ -655,204 +719,43 @@ export function SettingsView({
         </section>
       </form>
 
-      <section className="space-y-5 rounded-lg border border-[#e2e5eb] bg-white p-5 sm:p-6">
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+      <section className="space-y-4 rounded-lg border border-[#e2e5eb] bg-white p-5 sm:p-6">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <h2 className="text-sm font-semibold text-[#111827]">Local Data File</h2>
-            <p className="mt-1 max-w-xl text-xs leading-relaxed text-[#4b5563]">
-              Keep your database in a real file inside any folder on your computer (such as Documents or a USB drive). Every change auto-saves directly to that file.
+            <h2 className="text-sm font-semibold text-[#111827]">Backups & Local File</h2>
+            <p className="mt-1 text-xs text-[#4b5563]">
+              {isDesktopExe
+                ? 'Auto-saving to deskbill-data.json in your Documents folder.'
+                : connectedFileName
+                  ? `Linked to ${connectedFileName}.`
+                  : 'Save snapshots, restore earlier copies, or link a file on your computer.'}
+              {' · '}
+              <span className="font-mono tabular-nums text-[#6b7280]">
+                Last backup: {formatShortTimestamp(lastBackupAt)}
+              </span>
             </p>
           </div>
-          <div className="shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <PWAInstallButton compact />
+            <button
+              type="button"
+              onClick={onOpenBackups}
+              className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-[var(--brand-color)] px-3.5 py-2 text-xs font-medium text-[var(--brand-fg)] hover:bg-[var(--brand-hover)]"
+            >
+              <Archive className="h-3.5 w-3.5" />
+              <span>Open Backups</span>
+            </button>
           </div>
         </div>
 
-        {isDesktopExe ? (
-          <div className="space-y-3 rounded-md border border-[#e2e5eb] bg-[#f9fafb] p-4">
-            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-              <div className="flex items-start gap-2.5 min-w-0">
-                <HardDrive className="mt-0.5 h-4 w-4 shrink-0 text-[#4b5563]" />
-                <div className="min-w-0">
-                  <div className="font-mono text-xs font-semibold text-[#111827] break-all">
-                    {desktopDataPath || 'Documents/DeskBill/deskbill-data.json'}
-                  </div>
-                  <div className="mt-0.5 text-xs text-[#4b5563]">
-                    {fileStatus === 'saving' && <span>Saving to local file...</span>}
-                    {fileStatus === 'error' && (
-                      <span className="text-[#b91c1c]">
-                        {fileError || 'Could not write to local data file.'}
-                      </span>
-                    )}
-                    {fileStatus !== 'saving' && fileStatus !== 'error' && (
-                      <span className="text-[#15803d]">
-                        Created automatically · Auto-saving locally
-                        {fileLastSavedAt ? ` · Last saved ${formatShortTimestamp(fileLastSavedAt)}` : ''}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => void onOpenDataFolder('data')}
-                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-[#d1d5db] bg-white px-3 py-1.5 text-xs font-medium text-[#111827] hover:bg-[#f3f4f6]"
-                >
-                  <FolderOpen className="h-3.5 w-3.5 text-[#4b5563]" />
-                  <span>Open Folder</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void onOpenDataFolder('backups')}
-                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-[#d1d5db] bg-white px-3 py-1.5 text-xs font-medium text-[#111827] hover:bg-[#f3f4f6]"
-                >
-                  <FolderOpen className="h-3.5 w-3.5 text-[#4b5563]" />
-                  <span>Backups Folder</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : fsSupported ? (
-          <div className="space-y-3 rounded-md border border-[#e2e5eb] bg-[#f9fafb] p-4">
-            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-              <div className="flex items-start gap-2.5 min-w-0">
-                <HardDrive className="mt-0.5 h-4 w-4 shrink-0 text-[#4b5563]" />
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-[#111827] truncate">
-                    {connectedFileName || 'Not connected to a file yet'}
-                  </div>
-                  <div className="mt-0.5 text-xs text-[#4b5563]">
-                    {fileStatus === 'connected' && (
-                      <span className="text-[#15803d]">
-                        Auto-saving locally
-                        {fileLastSavedAt ? ` · Last saved ${formatShortTimestamp(fileLastSavedAt)}` : ''}
-                      </span>
-                    )}
-                    {fileStatus === 'saving' && <span>Saving to file...</span>}
-                    {fileStatus === 'needs-permission' && (
-                      <span className="text-[#b45309]">
-                        Click Reconnect to resume saving to this file.
-                      </span>
-                    )}
-                    {fileStatus === 'error' && (
-                      <span className="text-[#b91c1c]">
-                        {fileError || 'Could not write to this file. Try reconnecting or picking a new location.'}
-                      </span>
-                    )}
-                    {fileStatus === 'disconnected' && (
-                      <span>Currently saved in browser storage only.</span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {connectedFileName && (
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {fileStatus === 'needs-permission' || fileStatus === 'error' ? (
-                    <button
-                      type="button"
-                      onClick={() => void onReconnectDataFile()}
-                      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md bg-[var(--brand-color)] px-3 py-1.5 text-xs font-medium text-[var(--brand-fg)] hover:bg-[var(--brand-hover)]"
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" />
-                      <span>Reconnect</span>
-                    </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    onClick={() => void onDisconnectDataFile()}
-                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-[#d1d5db] bg-white px-3 py-1.5 text-xs font-medium text-[#374151] hover:bg-[#f3f4f6]"
-                  >
-                    <Unlink className="h-3.5 w-3.5" />
-                    <span>Disconnect</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 border-t border-[#e2e5eb] pt-3">
-              <button
-                type="button"
-                onClick={() => void onCreateDataFile()}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-[#d1d5db] bg-white px-3 py-1.5 text-xs font-medium text-[#111827] hover:bg-[#f3f4f6]"
-              >
-                <Save className="h-3.5 w-3.5 text-[#4b5563]" />
-                <span>{connectedFileName ? 'Save As New File' : 'Create Data File'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void onOpenDataFile()}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-[#d1d5db] bg-white px-3 py-1.5 text-xs font-medium text-[#111827] hover:bg-[#f3f4f6]"
-              >
-                <FolderOpen className="h-3.5 w-3.5 text-[#4b5563]" />
-                <span>Open Existing File</span>
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="rounded-md border border-[#e2e5eb] bg-[#f9fafb] p-4 text-xs leading-relaxed text-[#4b5563]">
-            Direct hard-drive auto-saving requires <strong>Google Chrome</strong>, <strong>Microsoft Edge</strong>, or <strong>Brave</strong> on desktop. In this browser, DeskBill saves locally to browser storage and you can download/restore full JSON backup files below anytime.
-          </div>
-        )}
-
-        <div className="space-y-3 border-t border-[#e2e5eb] pt-5">
-          <div className="flex flex-col justify-between gap-1 sm:flex-row sm:items-baseline">
-            <h3 className="text-sm font-semibold text-[#111827]">Backups & Export</h3>
-            <span className="font-mono text-[11px] tabular-nums text-[#6b7280]">
-              Last backup: {formatShortTimestamp(lastBackupAt)}
-            </span>
-          </div>
-          <p className="text-xs leading-relaxed text-[#4b5563]">
-            Each backup saves a dated snapshot containing your letterhead, clients, services, user accounts, and every invoice.
+        {(backupNotice || backupError) && (
+          <p
+            className={`text-xs font-medium ${backupError ? 'text-[#b91c1c]' : 'text-[#15803d]'}`}
+            role="status"
+          >
+            {backupError || backupNotice}
           </p>
-
-          {(backupNotice || backupError) && (
-            <p
-              className={`text-xs font-medium ${backupError ? 'text-[#b91c1c]' : 'text-[#15803d]'}`}
-              role="status"
-            >
-              {backupError || backupNotice}
-            </p>
-          )}
-
-          <div className="flex flex-wrap items-center gap-2.5 pt-1">
-            <button
-              type="button"
-              onClick={() => void handleExportBackup()}
-              className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-[#111827] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#1f2937]"
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span>Save Backup Snapshot (.json)</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-2 whitespace-nowrap rounded-md border border-[#d1d5db] bg-white px-3.5 py-2 text-xs font-medium text-[#111827] hover:bg-[#f3f4f6]"
-            >
-              <Upload className="h-3.5 w-3.5 text-[#4b5563]" />
-              <span>Restore Backup</span>
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/json,.json"
-              onChange={handleImportFile}
-              className="sr-only"
-            />
-
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              disabled={invoices.length === 0}
-              className="inline-flex items-center gap-2 whitespace-nowrap rounded-md border border-[#d1d5db] bg-white px-3.5 py-2 text-xs font-medium text-[#111827] hover:bg-[#f3f4f6] disabled:opacity-50"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-[#4b5563]" />
-              <span>Export Invoices (.csv)</span>
-            </button>
-          </div>
-        </div>
+        )}
 
         {currentUser.role === 'admin' && (
           <div className="border-t border-[#e2e5eb] pt-4">
@@ -889,6 +792,153 @@ export function SettingsView({
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>Clear all local data</span>
               </button>
+            )}
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-4 rounded-lg border border-[#e2e5eb] bg-white p-5 sm:p-6">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+          <div>
+            <h2 className="text-sm font-semibold text-[#111827]">App Updates</h2>
+            {isDesktopExe ? (
+              <p className="mt-1 text-xs text-[#4b5563]">
+                Current version:{' '}
+                <span className="font-mono font-medium text-[#111827]">
+                  v{appVersion || '1.0.0'}
+                </span>
+                {' · '}
+                <span>{updateStatusText}</span>
+              </p>
+            ) : (
+              <p className="mt-1 text-xs text-[#6b7280]">
+                Browser builds update automatically in the background. Automatic app installer updates run inside the Windows desktop app.
+              </p>
+            )}
+          </div>
+
+          {isDesktopExe && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {updateState?.status === 'downloaded' ? (
+                <button
+                  type="button"
+                  onClick={() => void onInstallUpdate?.()}
+                  className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-[var(--brand-color)] px-3.5 py-2 text-xs font-medium text-[var(--brand-fg)] hover:bg-[var(--brand-hover)]"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>Restart & Install</span>
+                </button>
+              ) : updateState?.status === 'available' ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void onDownloadUpdate?.()}
+                    className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-[var(--brand-color)] px-3.5 py-2 text-xs font-medium text-[var(--brand-fg)] hover:bg-[var(--brand-hover)]"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>Download Update</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleCheckUpdatesClick()}
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-[#d1d5db] bg-white px-3 py-2 text-xs font-medium text-[#374151] hover:bg-[#f3f4f6]"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span>Check Again</span>
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  disabled={updateState?.status === 'checking' || updateState?.status === 'downloading'}
+                  onClick={() => void handleCheckUpdatesClick()}
+                  className="inline-flex items-center gap-2 whitespace-nowrap rounded-md border border-[#d1d5db] bg-white px-3.5 py-2 text-xs font-medium text-[#111827] hover:bg-[#f3f4f6] disabled:opacity-60"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${updateState?.status === 'checking' ? 'animate-spin' : ''}`}
+                  />
+                  <span>
+                    {updateState?.status === 'checking'
+                      ? 'Checking...'
+                      : updateState?.status === 'downloading'
+                        ? 'Downloading...'
+                        : 'Check for Updates'}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {isDesktopExe && updateState?.status === 'downloading' && (
+          <div className="h-1.5 w-full overflow-hidden rounded bg-[#e2e5eb]" aria-label="Download progress">
+            <div
+              className="h-full bg-[var(--brand-color)] transition-all"
+              style={{ width: `${Math.min(100, Math.max(2, Math.round(updateState.percent || 0)))}%` }}
+            />
+          </div>
+        )}
+
+        {isDesktopExe && (
+          <div className="space-y-3 border-t border-[#e2e5eb] pt-4">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#374151]">
+                <input
+                  type="checkbox"
+                  checked={updateConfig?.autoCheck ?? true}
+                  onChange={(e) => void handleToggleUpdatePref('autoCheck', e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-[#d1d5db] accent-[var(--brand-color)]"
+                />
+                <span>Check automatically on startup</span>
+              </label>
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#374151]">
+                <input
+                  type="checkbox"
+                  checked={updateConfig?.autoDownload ?? false}
+                  onChange={(e) => void handleToggleUpdatePref('autoDownload', e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-[#d1d5db] accent-[var(--brand-color)]"
+                />
+                <span>Download updates automatically</span>
+              </label>
+            </div>
+
+            {currentUser.role === 'admin' && (
+              <div className="space-y-1.5">
+                <label htmlFor="update-repo" className={LABEL_CLASS}>
+                  GitHub Repository (owner/repo)
+                </label>
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <input
+                    id="update-repo"
+                    type="text"
+                    value={repoDraft}
+                    onChange={(e) => setRepoDraft(e.target.value)}
+                    placeholder="your-username/deskbill"
+                    className={`${INPUT_CLASS} font-mono sm:max-w-xs`}
+                  />
+                  <button
+                    type="button"
+                    disabled={savingUpdateCfg}
+                    onClick={() => void handleSaveRepo()}
+                    className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-[#111827] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#1f2937] disabled:opacity-60"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    <span>{savingUpdateCfg ? 'Saving...' : 'Save'}</span>
+                  </button>
+                </div>
+                <p className="text-[11px] text-[#6b7280]">
+                  Push a release tag like <span className="font-mono">v1.1.0</span> to publish a new installer and notify desktop users.
+                </p>
+              </div>
+            )}
+
+            {(updateError || updateNotice) && (
+              <p
+                className={`text-xs font-medium ${updateError ? 'text-[#b91c1c]' : 'text-[#15803d]'}`}
+                role="status"
+              >
+                {updateError || updateNotice}
+              </p>
             )}
           </div>
         )}

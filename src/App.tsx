@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Archive,
+  ClipboardList,
+  Download,
   FilePlus2,
   FileText,
   HardDrive,
   LogOut,
   Menu,
+  RefreshCw,
   Settings,
   ShieldCheck,
   Users,
@@ -21,24 +25,35 @@ import type {
   UserAccount,
 } from './types';
 import { createDefaultAdminAccount } from './utils/auth';
-import { applyBrandTheme, getDisplayBrandName, getEffectiveLogoUrl } from './utils/branding';
+import { applyBrandTheme, getDisplayBrandName, getEffectiveLogoUrl, getSafeLogoUrl } from './utils/branding';
 import {
   formatInvoiceNumber,
   generateId,
+  isQuoteDocument,
   todayISO,
   triggerDownload,
 } from './utils/invoiceMath';
 import {
+  type BackupReminderDays,
+  type DesktopUpdateConfig,
+  type DesktopUpdateEvent,
   clearFileHandle,
   formatBackupFilename,
   getDesktopRuntime,
+  isBackupOverdue,
+  loadAutoDailyBackup,
+  loadBackupReminderDays,
   loadFileHandle,
+  loadLastAutoBackupDay,
   loadLastBackupAt,
   pickExistingDatabaseFile,
   pickNewDatabaseFile,
   queryReadWritePermission,
   readBundleFromHandle,
   requestReadWritePermission,
+  saveAutoDailyBackup,
+  saveBackupReminderDays,
+  saveLastAutoBackupDay,
   saveLastBackupAt,
   supportsFileSystemAccess,
   writeBundleToHandle,
@@ -48,7 +63,9 @@ import {
   DEFAULT_SERVICES,
   buildBackupBundle,
   clearAllLocalData,
+  convertQuoteToInvoice,
   createBlankInvoice,
+  createBlankQuote,
   createExampleInvoice,
   loadClients,
   loadInvoices,
@@ -62,11 +79,13 @@ import {
   saveServices,
   saveUsers,
 } from './utils/storage';
+import { BackupsView } from './components/BackupsView';
 import { ClientsView } from './components/ClientsView';
 import { InvoiceEditor } from './components/InvoiceEditor';
 import { InvoicesList } from './components/InvoicesList';
 import { LoginView } from './components/LoginView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { QuotesList } from './components/QuotesList';
 import { ServicesView } from './components/ServicesView';
 import { type LocalFileStatus, SettingsView } from './components/SettingsView';
 import { UsersView } from './components/UsersView';
@@ -97,10 +116,26 @@ export default function App() {
   const [fileLastSavedAt, setFileLastSavedAt] = useState('');
   const [fileError, setFileError] = useState('');
   const [lastBackupAt, setLastBackupAt] = useState(() => loadLastBackupAt());
+  const [reminderDays, setReminderDays] = useState<BackupReminderDays>(() =>
+    loadBackupReminderDays()
+  );
+  const [autoDailyBackup, setAutoDailyBackup] = useState(() => loadAutoDailyBackup());
+  const [dismissBackupPrompt, setDismissBackupPrompt] = useState(false);
+  const [bannerBackupStatus, setBannerBackupStatus] = useState('');
+  const [appVersion, setAppVersion] = useState('');
+  const [updateConfig, setUpdateConfig] = useState<DesktopUpdateConfig>({
+    repo: '',
+    autoCheck: true,
+    autoDownload: false,
+  });
+  const [updateState, setUpdateState] = useState<DesktopUpdateEvent>({ status: 'idle' });
+  const [dismissUpdateBanner, setDismissUpdateBanner] = useState(false);
   const skipNextFileWrite = useRef(true);
   const lastWrittenRef = useRef('');
 
   const currentUser = users.find((u) => u.id === currentUserId) || null;
+  const realInvoices = invoices.filter((doc) => !isQuoteDocument(doc));
+  const quotes = invoices.filter((doc) => isQuoteDocument(doc));
 
   useEffect(() => {
     if (!desktopRuntime) return;
@@ -299,6 +334,75 @@ export default function App() {
   }, [desktopRuntime, profile, clients, services, invoices, users, fileHandle, isFileWritable]);
 
   useEffect(() => {
+    if (!desktopRuntime || !desktopLoaded || !usersReady || !autoDailyBackup) return;
+    if (invoices.length === 0 && clients.length === 0) return;
+    const today = todayISO();
+    if (loadLastAutoBackupDay() === today) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const bundle = buildBackupBundle(profile, clients, services, invoices, users);
+          const saved = await desktopRuntime.saveBackup(JSON.stringify(bundle));
+          if (!active) return;
+          saveLastAutoBackupDay(today);
+          saveLastBackupAt(saved.savedAt);
+          setLastBackupAt(saved.savedAt);
+        } catch {
+          // Non-fatal; user can still back up manually
+        }
+      })();
+    }, 1500);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [desktopRuntime, desktopLoaded, usersReady, autoDailyBackup, profile, clients, services, invoices, users]);
+
+  useEffect(() => {
+    if (!desktopRuntime) return;
+    let active = true;
+    let startupTimer: number | undefined;
+    const unsubscribe = desktopRuntime.onUpdateEvent?.((payload) => {
+      if (!active) return;
+      setUpdateState(payload);
+      if (payload.status === 'available' || payload.status === 'downloaded') {
+        setDismissUpdateBanner(false);
+      }
+    });
+
+    void (async () => {
+      try {
+        if (desktopRuntime.getAppVersion) {
+          const ver = await desktopRuntime.getAppVersion();
+          if (active && ver) setAppVersion(ver);
+        }
+        if (desktopRuntime.getUpdateConfig) {
+          const cfg = await desktopRuntime.getUpdateConfig();
+          if (!active) return;
+          setUpdateConfig(cfg);
+          if (cfg.autoCheck && cfg.repo && desktopRuntime.checkForUpdates) {
+            startupTimer = window.setTimeout(() => {
+              if (!active) return;
+              void desktopRuntime.checkForUpdates?.().catch(() => {
+                // Non-fatal background check
+              });
+            }, 4000);
+          }
+        }
+      } catch {
+        // Non-fatal if updater IPC is unavailable
+      }
+    })();
+
+    return () => {
+      active = false;
+      if (startupTimer !== undefined) window.clearTimeout(startupTimer);
+      unsubscribe?.();
+    };
+  }, [desktopRuntime]);
+
+  useEffect(() => {
     if (!pendingPrint || view !== 'editor' || !activeInvoice) return;
     const timer = window.setTimeout(() => {
       window.print();
@@ -321,6 +425,14 @@ export default function App() {
 
   const handleNewInvoice = (client?: Client) => {
     const blank = createBlankInvoice(profile, client);
+    setActiveInvoice(blank);
+    setActiveIsNew(true);
+    setMobileMenuOpen(false);
+    setView('editor');
+  };
+
+  const handleNewQuote = (client?: Client) => {
+    const blank = createBlankQuote(profile, client);
     setActiveInvoice(blank);
     setActiveIsNew(true);
     setMobileMenuOpen(false);
@@ -365,9 +477,11 @@ export default function App() {
       return [invoice, ...prev];
     });
     if (isNew && activeIsNew) {
+      const quoteDoc = isQuoteDocument(invoice);
       setProfile((prev) => ({
         ...prev,
-        nextInvoiceNumber: prev.nextInvoiceNumber + 1,
+        nextInvoiceNumber: quoteDoc ? prev.nextInvoiceNumber : prev.nextInvoiceNumber + 1,
+        nextQuoteNumber: quoteDoc ? (prev.nextQuoteNumber || 1001) + 1 : prev.nextQuoteNumber || 1001,
       }));
       setActiveIsNew(false);
     }
@@ -377,11 +491,18 @@ export default function App() {
   const handleDuplicateInvoice = (id: string) => {
     const source = invoices.find((inv) => inv.id === id);
     if (!source) return;
+    const isQuote = isQuoteDocument(source);
     const copy: Invoice = {
       ...source,
-      id: generateId('inv'),
-      invoiceNumber: formatInvoiceNumber(profile.invoicePrefix, profile.nextInvoiceNumber),
+      id: generateId(isQuote ? 'qt' : 'inv'),
+      documentType: isQuote ? 'quote' : 'invoice',
+      invoiceNumber: isQuote
+        ? formatInvoiceNumber(profile.quotePrefix || 'QT-', profile.nextQuoteNumber || 1001)
+        : formatInvoiceNumber(profile.invoicePrefix, profile.nextInvoiceNumber),
       status: 'draft',
+      quoteStatus: isQuote ? 'draft' : undefined,
+      convertedToInvoiceId: isQuote ? '' : source.convertedToInvoiceId,
+      sourceQuoteNumber: isQuote ? '' : source.sourceQuoteNumber,
       issueDate: todayISO(),
       paidDate: '',
       amountPaid: 0,
@@ -391,8 +512,46 @@ export default function App() {
     setInvoices((prev) => [copy, ...prev]);
     setProfile((prev) => ({
       ...prev,
-      nextInvoiceNumber: prev.nextInvoiceNumber + 1,
+      nextInvoiceNumber: isQuote ? prev.nextInvoiceNumber : prev.nextInvoiceNumber + 1,
+      nextQuoteNumber: isQuote ? (prev.nextQuoteNumber || 1001) + 1 : prev.nextQuoteNumber || 1001,
     }));
+  };
+
+  const handleConvertQuote = (quote: Invoice, isNewQuote: boolean) => {
+    const newInv = convertQuoteToInvoice(quote, profile);
+    const updatedQuote: Invoice = {
+      ...quote,
+      documentType: 'quote',
+      quoteStatus: 'approved',
+      convertedToInvoiceId: newInv.id,
+      updatedAt: new Date().toISOString(),
+    };
+    setInvoices((prev) => {
+      const exists = prev.some((item) => item.id === updatedQuote.id);
+      const nextList = exists
+        ? prev.map((item) => (item.id === updatedQuote.id ? updatedQuote : item))
+        : [updatedQuote, ...prev];
+      return [newInv, ...nextList];
+    });
+    setProfile((prev) => ({
+      ...prev,
+      nextInvoiceNumber: prev.nextInvoiceNumber + 1,
+      nextQuoteNumber:
+        isNewQuote && activeIsNew ? (prev.nextQuoteNumber || 1001) + 1 : prev.nextQuoteNumber || 1001,
+    }));
+    setActiveInvoice(newInv);
+    setActiveIsNew(false);
+    setView('editor');
+  };
+
+  const handleConvertQuoteById = (id: string) => {
+    const found = invoices.find((inv) => inv.id === id);
+    if (!found) return;
+    if (found.convertedToInvoiceId) {
+      handleEditInvoice(found.convertedToInvoiceId);
+      return;
+    }
+    handleConvertQuote(found, false);
   };
 
   const handleMarkPaid = (id: string) => {
@@ -411,10 +570,11 @@ export default function App() {
   };
 
   const handleDeleteInvoice = (id: string) => {
+    const target = invoices.find((inv) => inv.id === id);
     setInvoices((prev) => prev.filter((inv) => inv.id !== id));
     if (activeInvoice?.id === id) {
       setActiveInvoice(null);
-      setView('invoices');
+      setView(target && isQuoteDocument(target) ? 'quotes' : 'invoices');
     }
   };
 
@@ -558,23 +718,106 @@ export default function App() {
     await desktopRuntime.openFolder(target);
   };
 
-  const handleDownloadBackup = async () => {
+  const handleChangeReminderDays = (days: BackupReminderDays) => {
+    setReminderDays(days);
+    saveBackupReminderDays(days);
+    setDismissBackupPrompt(false);
+  };
+
+  const handleChangeAutoDailyBackup = (enabled: boolean) => {
+    setAutoDailyBackup(enabled);
+    saveAutoDailyBackup(enabled);
+  };
+
+  const handleDownloadBackup = async (): Promise<{
+    filename: string;
+    path?: string;
+    savedAt: string;
+  }> => {
     const now = new Date();
     const bundle = buildBackupBundle(profile, clients, services, invoices, users);
     if (desktopRuntime) {
       const saved = await desktopRuntime.saveBackup(JSON.stringify(bundle));
       saveLastBackupAt(saved.savedAt);
       setLastBackupAt(saved.savedAt);
-      return;
+      setDismissBackupPrompt(false);
+      return saved;
     }
-    triggerDownload(
-      JSON.stringify(bundle, null, 2),
-      formatBackupFilename(now),
-      'application/json'
-    );
+    const filename = formatBackupFilename(now);
+    triggerDownload(JSON.stringify(bundle, null, 2), filename, 'application/json');
     const iso = now.toISOString();
     saveLastBackupAt(iso);
     setLastBackupAt(iso);
+    setDismissBackupPrompt(false);
+    return { filename, savedAt: iso };
+  };
+
+  const handleSaveBackupCopy = async (): Promise<{ filename: string } | null> => {
+    const now = new Date();
+    const bundle = buildBackupBundle(profile, clients, services, invoices, users);
+    if (desktopRuntime) {
+      const saved = await desktopRuntime.exportCopy(JSON.stringify(bundle));
+      if (!saved) return null;
+      const iso = now.toISOString();
+      saveLastBackupAt(iso);
+      setLastBackupAt(iso);
+      setDismissBackupPrompt(false);
+      return { filename: saved.filename };
+    }
+    const filename = formatBackupFilename(now);
+    triggerDownload(JSON.stringify(bundle, null, 2), filename, 'application/json');
+    const iso = now.toISOString();
+    saveLastBackupAt(iso);
+    setLastBackupAt(iso);
+    setDismissBackupPrompt(false);
+    return { filename };
+  };
+
+  const handleQuickBannerBackup = async () => {
+    setBannerBackupStatus('Saving...');
+    try {
+      const saved = await handleDownloadBackup();
+      setBannerBackupStatus(`Saved ${saved.filename}`);
+      window.setTimeout(() => setBannerBackupStatus(''), 3000);
+    } catch {
+      setBannerBackupStatus('');
+      navigate('backups');
+    }
+  };
+
+  const handleSaveUpdateConfig = async (cfg: DesktopUpdateConfig): Promise<DesktopUpdateConfig> => {
+    if (!desktopRuntime?.setUpdateConfig) return cfg;
+    const saved = await desktopRuntime.setUpdateConfig(cfg);
+    setUpdateConfig(saved);
+    return saved;
+  };
+
+  const handleCheckForUpdates = async (): Promise<DesktopUpdateEvent> => {
+    if (!desktopRuntime?.checkForUpdates) {
+      return { status: 'error', message: 'Updates are only available in the Windows desktop app.' };
+    }
+    setUpdateState({ status: 'checking' });
+    const result = await desktopRuntime.checkForUpdates();
+    setUpdateState(result);
+    if (result.status === 'available' || result.status === 'downloaded') {
+      setDismissUpdateBanner(false);
+    }
+    return result;
+  };
+
+  const handleDownloadUpdate = async (): Promise<DesktopUpdateEvent> => {
+    if (!desktopRuntime?.downloadUpdate) {
+      return { status: 'error', message: 'Updates are only available in the Windows desktop app.' };
+    }
+    setUpdateState((prev) => ({ ...prev, status: 'downloading', percent: 0 }));
+    const result = await desktopRuntime.downloadUpdate();
+    setUpdateState(result);
+    return result;
+  };
+
+  const handleInstallUpdate = async (): Promise<void> => {
+    if (!desktopRuntime?.installUpdate) return;
+    await desktopRuntime.installUpdate();
   };
 
   const handleResetAllData = () => {
@@ -619,30 +862,40 @@ export default function App() {
 
   const navItems: { id: NavView; label: string; icon: typeof FileText }[] = [
     { id: 'invoices', label: 'Invoices', icon: FileText },
+    { id: 'quotes', label: 'Quotes', icon: ClipboardList },
     { id: 'editor', label: 'New Invoice', icon: FilePlus2 },
     { id: 'clients', label: 'Clients', icon: Users },
     { id: 'services', label: 'Services', icon: Wrench },
     ...(currentUser.role === 'admin'
       ? [{ id: 'users' as NavView, label: 'Users', icon: ShieldCheck }]
       : []),
+    { id: 'backups', label: 'Backups', icon: Archive },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
   const renderSidebarContent = () => (
     <div className="flex h-full flex-col justify-between">
       <div>
-        <div className="flex items-center justify-between gap-2 px-5 py-5">
+        <div className="flex items-start justify-between gap-2 px-5 py-5">
           <button
             type="button"
             onClick={() => navigate('invoices')}
-            className="flex min-w-0 items-center gap-2.5 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)]"
+            className={`min-w-0 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)] ${
+              getSafeLogoUrl(profile.logoDataUrl)
+                ? 'flex flex-col items-start gap-2'
+                : 'flex items-center gap-3'
+            }`}
           >
             <img
               src={logoUrl}
               alt=""
-              className="h-8 w-8 shrink-0 rounded-md object-contain mix-blend-multiply"
+              className={
+                getSafeLogoUrl(profile.logoDataUrl)
+                  ? 'block h-auto max-h-14 w-auto max-w-[180px] shrink-0 rounded-md object-contain object-left mix-blend-multiply'
+                  : 'h-12 w-12 shrink-0 rounded-md object-contain mix-blend-multiply'
+              }
             />
-            <span className="truncate text-lg font-bold tracking-tight text-[#111827]">
+            <span className="truncate text-lg font-bold tracking-tight text-[#111827] max-w-[180px]">
               {brandName}
             </span>
           </button>
@@ -659,7 +912,13 @@ export default function App() {
         <nav className="space-y-0.5 px-3" aria-label="Main navigation">
           {navItems.map((item) => {
             const Icon = item.icon;
-            const active = view === item.id;
+            const editingQuote = view === 'editor' && Boolean(activeInvoice && isQuoteDocument(activeInvoice));
+            const active =
+              item.id === 'quotes'
+                ? view === 'quotes' || editingQuote
+                : item.id === 'editor'
+                  ? view === 'editor' && !editingQuote
+                  : view === item.id;
             return (
               <button
                 key={item.id}
@@ -703,7 +962,7 @@ export default function App() {
         <PWAInstallButton />
         <button
           type="button"
-          onClick={() => navigate('settings')}
+          onClick={() => navigate('backups')}
           className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-[11px] text-[#4b5563] hover:text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)]"
         >
           <HardDrive className="h-3.5 w-3.5 shrink-0 text-[#6b7280]" />
@@ -757,7 +1016,7 @@ export default function App() {
             <img
               src={logoUrl}
               alt=""
-              className="h-7 w-7 shrink-0 rounded-md object-contain mix-blend-multiply"
+              className="h-10 w-auto max-w-[140px] shrink-0 rounded-md object-contain mix-blend-multiply"
             />
             <span className="truncate text-base font-bold tracking-tight text-[#111827]">
               {brandName}
@@ -798,7 +1057,7 @@ export default function App() {
             </div>
           )}
 
-          {fileHandle && fileStatus === 'needs-permission' && view !== 'settings' && (
+          {fileHandle && fileStatus === 'needs-permission' && view !== 'backups' && (
             <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-[#e2e5eb] bg-[#fffbeb] px-4 py-2.5 text-xs text-[#92400e] sm:px-8">
               <span>
                 Your local database file <strong>{fileHandle.name}</strong> is ready to reconnect so changes auto-save.
@@ -813,9 +1072,81 @@ export default function App() {
             </div>
           )}
 
+          {!dismissBackupPrompt &&
+            view !== 'backups' &&
+            (invoices.length > 0 || clients.length > 0) &&
+            isBackupOverdue(lastBackupAt, reminderDays) &&
+            !(currentUser.mustChangePassword && !dismissPwPrompt && view !== 'settings') && (
+              <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-[#e2e5eb] bg-[#fffbeb] px-4 py-2.5 text-xs text-[#92400e] sm:px-8">
+                <span>
+                  {lastBackupAt
+                    ? `It has been over ${reminderDays} days since your last backup. Save a fresh copy to keep your records safe.`
+                    : 'Keep your records safe by saving your first backup copy.'}
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void handleQuickBannerBackup()}
+                    className="whitespace-nowrap rounded-md bg-[#111827] px-3 py-1 text-xs font-medium text-white hover:bg-[#1f2937]"
+                  >
+                    {bannerBackupStatus || 'Back Up Now'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDismissBackupPrompt(true)}
+                    className="whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium text-[#78350f] hover:bg-black/5"
+                  >
+                    Later
+                  </button>
+                </div>
+              </div>
+            )}
+
+          {isDesktopExe &&
+            !dismissUpdateBanner &&
+            (updateState.status === 'available' || updateState.status === 'downloaded') && (
+              <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-[#e2e5eb] bg-[var(--brand-tint)] px-4 py-2.5 text-xs text-[#111827] sm:px-8">
+                <span className="inline-flex items-center gap-2">
+                  <RefreshCw className="h-3.5 w-3.5 shrink-0 text-[var(--brand-color)]" />
+                  <span>
+                    {updateState.status === 'downloaded'
+                      ? `DeskBill ${updateState.version ? `v${updateState.version} ` : ''}is ready to install.`
+                      : `A new version${updateState.version ? ` (v${updateState.version})` : ''} is available.`}
+                  </span>
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  {updateState.status === 'downloaded' ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleInstallUpdate()}
+                      className="whitespace-nowrap rounded-md bg-[var(--brand-color)] px-3 py-1 text-xs font-medium text-[var(--brand-fg)] hover:bg-[var(--brand-hover)]"
+                    >
+                      Restart & Install
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadUpdate()}
+                      className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-[var(--brand-color)] px-3 py-1 text-xs font-medium text-[var(--brand-fg)] hover:bg-[var(--brand-hover)]"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Download Update</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setDismissUpdateBanner(true)}
+                    className="whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium text-[#374151] hover:bg-black/5"
+                  >
+                    Later
+                  </button>
+                </div>
+              </div>
+            )}
+
           {view === 'invoices' && (
             <InvoicesList
-              invoices={invoices}
+              invoices={realInvoices}
               profile={profile}
               onNewInvoice={() => handleNewInvoice()}
               onLoadExample={handleLoadExample}
@@ -825,6 +1156,21 @@ export default function App() {
               onDeleteInvoice={handleDeleteInvoice}
               onPrintInvoice={handlePrintInvoice}
               onOpenSettings={() => navigate('settings')}
+            />
+          )}
+
+          {view === 'quotes' && (
+            <QuotesList
+              quotes={quotes}
+              allInvoices={invoices}
+              profile={profile}
+              onNewQuote={() => handleNewQuote()}
+              onEditQuote={handleEditInvoice}
+              onDuplicateQuote={handleDuplicateInvoice}
+              onConvertQuote={handleConvertQuoteById}
+              onOpenInvoice={handleEditInvoice}
+              onPrintQuote={handlePrintInvoice}
+              onDeleteQuote={handleDeleteInvoice}
             />
           )}
 
@@ -838,14 +1184,16 @@ export default function App() {
               services={services}
               onSaveInvoice={handleSaveInvoice}
               onSaveClientFromInvoice={handleSaveClient}
-              onBack={() => navigate('invoices')}
+              onConvertToInvoice={handleConvertQuote}
+              onOpenInvoice={handleEditInvoice}
+              onBack={() => navigate(isQuoteDocument(activeInvoice) ? 'quotes' : 'invoices')}
             />
           )}
 
           {view === 'clients' && (
             <ClientsView
               clients={clients}
-              invoices={invoices}
+              invoices={realInvoices}
               currency={profile.currency || 'USD'}
               onSaveClient={handleSaveClient}
               onDeleteClient={handleDeleteClient}
@@ -872,13 +1220,12 @@ export default function App() {
             />
           )}
 
-          {view === 'settings' && (
-            <SettingsView
-              currentUser={currentUser}
-              profile={profile}
+          {view === 'backups' && (
+            <BackupsView
+              invoices={realInvoices}
               clients={clients}
               services={services}
-              invoices={invoices}
+              users={users}
               isDesktopExe={isDesktopExe}
               desktopDataPath={desktopDataPath}
               fsSupported={fsSupported}
@@ -887,6 +1234,44 @@ export default function App() {
               fileLastSavedAt={fileLastSavedAt}
               fileError={fileError}
               lastBackupAt={lastBackupAt}
+              reminderDays={reminderDays}
+              autoDailyBackup={autoDailyBackup}
+              onChangeReminderDays={handleChangeReminderDays}
+              onChangeAutoDailyBackup={handleChangeAutoDailyBackup}
+              onBackupNow={handleDownloadBackup}
+              onSaveCopyElsewhere={handleSaveBackupCopy}
+              onImportBackup={handleImportBackup}
+              onCreateDataFile={handleCreateDataFile}
+              onOpenDataFile={handleOpenDataFile}
+              onReconnectDataFile={handleReconnectDataFile}
+              onDisconnectDataFile={handleDisconnectDataFile}
+              onOpenDataFolder={handleOpenDataFolder}
+            />
+          )}
+
+          {view === 'settings' && (
+            <SettingsView
+              currentUser={currentUser}
+              profile={profile}
+              clients={clients}
+              services={services}
+              invoices={realInvoices}
+              isDesktopExe={isDesktopExe}
+              desktopDataPath={desktopDataPath}
+              fsSupported={fsSupported}
+              connectedFileName={fileHandle?.name || ''}
+              fileStatus={fileStatus}
+              fileLastSavedAt={fileLastSavedAt}
+              fileError={fileError}
+              lastBackupAt={lastBackupAt}
+              appVersion={appVersion}
+              updateConfig={updateConfig}
+              updateState={updateState}
+              onSaveUpdateConfig={handleSaveUpdateConfig}
+              onCheckForUpdates={handleCheckForUpdates}
+              onDownloadUpdate={handleDownloadUpdate}
+              onInstallUpdate={handleInstallUpdate}
+              onOpenBackups={() => navigate('backups')}
               onCreateDataFile={handleCreateDataFile}
               onOpenDataFile={handleOpenDataFile}
               onReconnectDataFile={handleReconnectDataFile}

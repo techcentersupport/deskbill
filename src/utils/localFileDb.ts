@@ -42,6 +42,25 @@ export interface DesktopDataInfo {
   exists: boolean;
 }
 
+export interface DesktopBackupEntry {
+  filename: string;
+  sizeBytes: number;
+  modifiedAt: string;
+}
+
+export interface DesktopUpdateConfig {
+  repo: string;
+  autoCheck: boolean;
+  autoDownload: boolean;
+}
+
+export interface DesktopUpdateEvent {
+  status: 'idle' | 'checking' | 'available' | 'up-to-date' | 'downloading' | 'downloaded' | 'needs-repo' | 'error';
+  version?: string;
+  percent?: number;
+  message?: string;
+}
+
 export interface DeskbillDesktopRuntime {
   isDesktopExe: true;
   platform: string;
@@ -52,6 +71,16 @@ export interface DeskbillDesktopRuntime {
   openFolder: (target?: 'data' | 'backups') => Promise<boolean>;
   exportCopy: (raw: string) => Promise<{ path: string; filename: string } | null>;
   importFile: () => Promise<{ content: string; filename: string } | null>;
+  listBackups?: () => Promise<DesktopBackupEntry[]>;
+  readBackup?: (filename: string) => Promise<{ filename: string; content: string }>;
+  deleteBackup?: (filename: string) => Promise<boolean>;
+  getAppVersion?: () => Promise<string>;
+  getUpdateConfig?: () => Promise<DesktopUpdateConfig>;
+  setUpdateConfig?: (cfg: DesktopUpdateConfig) => Promise<DesktopUpdateConfig>;
+  checkForUpdates?: () => Promise<DesktopUpdateEvent>;
+  downloadUpdate?: () => Promise<DesktopUpdateEvent>;
+  installUpdate?: () => Promise<boolean>;
+  onUpdateEvent?: (callback: (payload: DesktopUpdateEvent) => void) => () => void;
 }
 
 export function getDesktopRuntime(): DeskbillDesktopRuntime | null {
@@ -258,4 +287,94 @@ export function formatShortTimestamp(iso: string): string {
     hour: 'numeric',
     minute: '2-digit',
   });
+}
+
+export type BackupReminderDays = 0 | 7 | 30;
+
+const REMINDER_DAYS_KEY = 'deskbill_v1_backup_reminder_days';
+const AUTO_DAILY_BACKUP_KEY = 'deskbill_v1_auto_daily_backup';
+const LAST_AUTO_BACKUP_DAY_KEY = 'deskbill_v1_last_auto_backup_day';
+
+export function loadBackupReminderDays(): BackupReminderDays {
+  try {
+    const raw = window.localStorage.getItem(REMINDER_DAYS_KEY);
+    if (raw === '0' || raw === '7' || raw === '30') {
+      return Number(raw) as BackupReminderDays;
+    }
+    return 7;
+  } catch {
+    return 7;
+  }
+}
+
+export function saveBackupReminderDays(days: BackupReminderDays): void {
+  try {
+    window.localStorage.setItem(REMINDER_DAYS_KEY, String(days));
+  } catch {
+    // Ignore storage failure
+  }
+}
+
+export function loadAutoDailyBackup(): boolean {
+  try {
+    const raw = window.localStorage.getItem(AUTO_DAILY_BACKUP_KEY);
+    if (raw === '0') return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+export function saveAutoDailyBackup(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(AUTO_DAILY_BACKUP_KEY, enabled ? '1' : '0');
+  } catch {
+    // Ignore storage failure
+  }
+}
+
+export function loadLastAutoBackupDay(): string {
+  try {
+    return window.localStorage.getItem(LAST_AUTO_BACKUP_DAY_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveLastAutoBackupDay(day: string): void {
+  try {
+    window.localStorage.setItem(LAST_AUTO_BACKUP_DAY_KEY, day);
+  } catch {
+    // Ignore storage failure
+  }
+}
+
+export function isBackupOverdue(lastBackupAt: string, reminderDays: BackupReminderDays): boolean {
+  if (reminderDays === 0) return false;
+  if (!lastBackupAt) return true;
+  const lastMs = new Date(lastBackupAt).getTime();
+  if (Number.isNaN(lastMs)) return true;
+  const elapsedDays = (Date.now() - lastMs) / (1000 * 60 * 60 * 24);
+  return elapsedDays >= reminderDays;
+}
+
+export function formatRelativeBackupAge(iso: string): string {
+  if (!iso) return 'No backup saved yet';
+  const ts = new Date(iso).getTime();
+  if (Number.isNaN(ts)) return 'No backup saved yet';
+  const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+  if (diffMin < 1) return 'Just now';
+  if (diffMin < 60) return `${diffMin} min ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr} hour${diffHr === 1 ? '' : 's'} ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay === 1) return 'Yesterday';
+  return `${diffDay} days ago`;
+}
+
+export function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 1024) return `${Math.max(0, Math.round(bytes))} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(kb < 10 ? 1 : 0)} KB`;
+  return `${(kb / 1024).toFixed(1)} MB`;
 }

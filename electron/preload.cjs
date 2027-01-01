@@ -10,4 +10,18 @@ contextBridge.exposeInMainWorld('deskbillRuntime', {
   openFolder: (target) => ipcRenderer.invoke('desktop:open-folder', target),
   exportCopy: (raw) => ipcRenderer.invoke('desktop:export-copy', raw),
   importFile: () => ipcRenderer.invoke('desktop:import-file'),
+  listBackups: () => ipcRenderer.invoke('desktop:list-backups'),
+  readBackup: (filename) => ipcRenderer.invoke('desktop:read-backup', filename),
+  deleteBackup: (filename) => ipcRenderer.invoke('desktop:delete-backup', filename),
+  getAppVersion: () => ipcRenderer.invoke('desktop:get-version'),
+  getUpdateConfig: () => ipcRenderer.invoke('desktop:get-update-config'),
+  setUpdateConfig: (cfg) => ipcRenderer.invoke('desktop:set-update-config', cfg),
+  checkForUpdates: () => ipcRenderer.invoke('desktop:check-for-updates'),
+  downloadUpdate: () => ipcRenderer.invoke('desktop:download-update'),
+  installUpdate: () => ipcRenderer.invoke('desktop:install-update'),
+  onUpdateEvent: (callback) => {
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('desktop:update-event', handler);
+    return () => ipcRenderer.removeListener('desktop:update-event', handler);
+  },
 });

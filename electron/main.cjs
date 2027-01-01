@@ -168,6 +168,230 @@ function registerDesktopIpc() {
       filename: path.basename(result.filePaths[0]),
     };
   });
+
+  function resolveSafeBackupPath(filename) {
+    if (typeof filename !== 'string' || !filename.endsWith('.json')) {
+      throw new Error('Invalid backup filename.');
+    }
+    const base = path.basename(filename);
+    if (base !== filename || base.includes('..')) {
+      throw new Error('Invalid backup filename.');
+    }
+    const { backupsDir } = ensureLocalDataFile();
+    const resolved = path.normalize(path.join(backupsDir, base));
+    if (!resolved.startsWith(backupsDir + path.sep)) {
+      throw new Error('Invalid backup path.');
+    }
+    return { resolved, base };
+  }
+
+  ipcMain.handle('desktop:list-backups', () => {
+    const { backupsDir } = ensureLocalDataFile();
+    const entries = fs.readdirSync(backupsDir, { withFileTypes: true });
+    const items = [];
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.json')) continue;
+      const fullPath = path.join(backupsDir, entry.name);
+      try {
+        const stat = fs.statSync(fullPath);
+        items.push({
+          filename: entry.name,
+          sizeBytes: stat.size,
+          modifiedAt: stat.mtime.toISOString(),
+        });
+      } catch {
+        // Skip unreadable entry
+      }
+    }
+    items.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+    return items;
+  });
+
+  ipcMain.handle('desktop:read-backup', (_event, filename) => {
+    const { resolved, base } = resolveSafeBackupPath(filename);
+    if (!fs.existsSync(resolved)) {
+      throw new Error('Backup file was not found.');
+    }
+    const raw = fs.readFileSync(resolved, 'utf8');
+    return {
+      filename: base,
+      content: validateBundleText(raw),
+    };
+  });
+
+  ipcMain.handle('desktop:delete-backup', (_event, filename) => {
+    const { resolved } = resolveSafeBackupPath(filename);
+    if (fs.existsSync(resolved)) {
+      fs.unlinkSync(resolved);
+    }
+    return true;
+  });
+
+  // --- Automatic Updates (electron-updater via GitHub Releases) ---
+  let autoUpdater = null;
+  try {
+    ({ autoUpdater } = require('electron-updater'));
+  } catch {
+    autoUpdater = null;
+  }
+
+  const UPDATE_CONFIG_PATH = path.join(app.getPath('userData'), 'update-config.json');
+  const REPO_PATTERN = /^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/;
+
+  function readUpdateConfig() {
+    try {
+      if (fs.existsSync(UPDATE_CONFIG_PATH)) {
+        const parsed = JSON.parse(fs.readFileSync(UPDATE_CONFIG_PATH, 'utf8'));
+        const repo =
+          typeof parsed.repo === 'string' && REPO_PATTERN.test(parsed.repo.trim())
+            ? parsed.repo.trim()
+            : '';
+        return {
+          repo,
+          autoCheck: parsed.autoCheck !== false,
+          autoDownload: Boolean(parsed.autoDownload),
+        };
+      }
+    } catch {
+      // Return defaults if config file is missing or corrupt
+    }
+    return { repo: '', autoCheck: true, autoDownload: false };
+  }
+
+  function writeUpdateConfig(next) {
+    const cleanRepo =
+      typeof next.repo === 'string' && next.repo.trim()
+        ? next.repo.trim()
+        : '';
+    if (cleanRepo && !REPO_PATTERN.test(cleanRepo)) {
+      throw new Error('Use the format owner/repository (for example: yourname/DeskBill).');
+    }
+    const config = {
+      repo: cleanRepo,
+      autoCheck: next.autoCheck !== false,
+      autoDownload: Boolean(next.autoDownload),
+    };
+    atomicWriteFile(UPDATE_CONFIG_PATH, JSON.stringify(config, null, 2));
+    return config;
+  }
+
+  function sendUpdateEvent(payload) {
+    const [win] = BrowserWindow.getAllWindows();
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('desktop:update-event', payload);
+    }
+  }
+
+  function configureAutoUpdater(config) {
+    if (!autoUpdater || !config.repo) return false;
+    const [owner, repo] = config.repo.split('/');
+    if (!owner || !repo) return false;
+    autoUpdater.autoDownload = config.autoDownload;
+    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.setFeedURL({
+      provider: 'github',
+      owner,
+      repo,
+    });
+    return true;
+  }
+
+  if (autoUpdater) {
+    autoUpdater.on('checking-for-update', () => {
+      sendUpdateEvent({ status: 'checking' });
+    });
+    autoUpdater.on('update-available', (info) => {
+      sendUpdateEvent({
+        status: 'available',
+        version: info && info.version ? String(info.version) : '',
+      });
+    });
+    autoUpdater.on('update-not-available', () => {
+      sendUpdateEvent({ status: 'up-to-date', version: app.getVersion() });
+    });
+    autoUpdater.on('download-progress', (progress) => {
+      sendUpdateEvent({
+        status: 'downloading',
+        percent: Math.round(Number(progress && progress.percent) || 0),
+      });
+    });
+    autoUpdater.on('update-downloaded', (info) => {
+      sendUpdateEvent({
+        status: 'downloaded',
+        version: info && info.version ? String(info.version) : '',
+      });
+    });
+    autoUpdater.on('error', (err) => {
+      sendUpdateEvent({
+        status: 'error',
+        message: err instanceof Error ? err.message : 'Could not check for updates.',
+      });
+    });
+  }
+
+  ipcMain.handle('desktop:get-version', () => app.getVersion());
+
+  ipcMain.handle('desktop:get-update-config', () => readUpdateConfig());
+
+  ipcMain.handle('desktop:set-update-config', (_event, next) => {
+    const saved = writeUpdateConfig(next || {});
+    configureAutoUpdater(saved);
+    return saved;
+  });
+
+  ipcMain.handle('desktop:check-for-updates', async () => {
+    if (!app.isPackaged) {
+      return {
+        status: 'error',
+        message: 'Automatic updates are available when running the installed Windows .exe.',
+      };
+    }
+    if (!autoUpdater) {
+      return {
+        status: 'error',
+        message: 'Update engine is not included in this build.',
+      };
+    }
+    const config = readUpdateConfig();
+    if (!configureAutoUpdater(config)) {
+      return {
+        status: 'needs-repo',
+        message: 'Enter your GitHub repository (owner/repo) to enable automatic updates.',
+      };
+    }
+    try {
+      await autoUpdater.checkForUpdates();
+      return { status: 'checking' };
+    } catch (err) {
+      return {
+        status: 'error',
+        message: err instanceof Error ? err.message : 'Could not check for updates.',
+      };
+    }
+  });
+
+  ipcMain.handle('desktop:download-update', async () => {
+    if (!app.isPackaged || !autoUpdater) {
+      return { status: 'error', message: 'Updates require the installed Windows .exe.' };
+    }
+    try {
+      await autoUpdater.downloadUpdate();
+      return { status: 'downloading' };
+    } catch (err) {
+      return {
+        status: 'error',
+        message: err instanceof Error ? err.message : 'Could not download update.',
+      };
+    }
+  });
+
+  ipcMain.handle('desktop:install-update', () => {
+    if (app.isPackaged && autoUpdater) {
+      autoUpdater.quitAndInstall(false, true);
+      return true;
+    }
+    return false;
+  });
 }
 
 function resolveDistFile(requestUrl) {

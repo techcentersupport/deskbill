@@ -1,12 +1,16 @@
 export type InvoiceStatus = 'draft' | 'sent' | 'paid' | 'overdue';
 
+export type DocumentKind = 'invoice' | 'quote';
+
+export type QuoteStatus = 'draft' | 'sent' | 'approved' | 'declined';
+
 export type PaymentTerms = 'receipt' | 'net7' | 'net15' | 'net30' | 'net60' | 'custom';
 
 export type BillingUnit = 'hr' | 'ea' | 'flat' | 'day';
 
 export type DiscountType = 'fixed' | 'percent';
 
-export type NavView = 'invoices' | 'editor' | 'clients' | 'services' | 'users' | 'settings';
+export type NavView = 'invoices' | 'quotes' | 'editor' | 'clients' | 'services' | 'users' | 'backups' | 'settings';
 
 export type UserRole = 'admin' | 'user';
 
@@ -42,6 +46,8 @@ export interface BusinessProfile {
   currency: string;
   invoicePrefix: string;
   nextInvoiceNumber: number;
+  quotePrefix?: string;
+  nextQuoteNumber?: number;
   invoiceAccent: InvoiceAccent;
   logoDataUrl: string;
 }
@@ -78,8 +84,12 @@ export interface LineItem {
 
 export interface Invoice {
   id: string;
+  documentType?: DocumentKind;
   invoiceNumber: string;
   status: InvoiceStatus;
+  quoteStatus?: QuoteStatus;
+  convertedToInvoiceId?: string;
+  sourceQuoteNumber?: string;
   issueDate: string;
   dueDate: string;
   paidDate: string;
