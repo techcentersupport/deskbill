@@ -1,5 +1,6 @@
 @echo off
 setlocal EnableExtensions
+cd /d "%~dp0"
 
 echo.
 echo === DeskBill Windows EXE Builder ===
