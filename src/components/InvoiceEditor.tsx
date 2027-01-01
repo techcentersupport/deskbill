@@ -47,7 +47,7 @@ interface InvoiceEditorProps {
 }
 
 const INPUT_CLASS =
-  'w-full rounded-md border border-[#d1d5db] bg-white px-3 py-2 text-sm text-[#111827] placeholder:text-[#6b7280] focus:border-[#1d4ed8] focus:outline-none focus:ring-1 focus:ring-[#1d4ed8]';
+  'w-full rounded-md border border-[#d1d5db] bg-white px-3 py-2 text-sm text-[#111827] placeholder:text-[#6b7280] focus:border-[var(--brand-color)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-color)]';
 
 const LABEL_CLASS = 'mb-1 block text-xs font-medium text-[#374151]';
 
@@ -241,7 +241,7 @@ export function InvoiceEditor({
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md px-2 py-1.5 text-xs font-medium text-[#4b5563] hover:bg-[#f3f4f6] hover:text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md px-2 py-1.5 text-xs font-medium text-[#4b5563] hover:bg-[#f3f4f6] hover:text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Invoices</span>
@@ -285,7 +285,7 @@ export function InvoiceEditor({
           <button
             type="button"
             onClick={handleDownloadHtml}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md border border-[#d1d5db] bg-white px-3 py-1.5 text-xs font-medium text-[#111827] hover:bg-[#f3f4f6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md border border-[#d1d5db] bg-white px-3 py-1.5 text-xs font-medium text-[#111827] hover:bg-[#f3f4f6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)]"
           >
             <Download className="h-3.5 w-3.5 text-[#4b5563]" />
             <span>Save HTML</span>
@@ -294,7 +294,7 @@ export function InvoiceEditor({
           <button
             type="button"
             onClick={handlePrint}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md border border-[#d1d5db] bg-white px-3 py-1.5 text-xs font-medium text-[#111827] hover:bg-[#f3f4f6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md border border-[#d1d5db] bg-white px-3 py-1.5 text-xs font-medium text-[#111827] hover:bg-[#f3f4f6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)]"
           >
             <Printer className="h-3.5 w-3.5 text-[#4b5563]" />
             <span>Print / PDF</span>
@@ -303,7 +303,7 @@ export function InvoiceEditor({
           <button
             type="button"
             onClick={handleSave}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md bg-[#1d4ed8] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#1e40af] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md bg-[var(--brand-color)] px-3.5 py-1.5 text-xs font-medium text-[var(--brand-fg)] hover:bg-[var(--brand-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)]"
           >
             <Save className="h-3.5 w-3.5" />
             <span>Save</span>
@@ -416,7 +416,7 @@ export function InvoiceEditor({
                 <button
                   type="button"
                   onClick={handleSaveClientQuick}
-                  className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-[#1d4ed8] hover:underline"
+                  className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-[var(--brand-color)] hover:underline"
                 >
                   <UserPlus className="h-3.5 w-3.5" />
                   Save to Clients
@@ -523,7 +523,7 @@ export function InvoiceEditor({
                   aria-label="Insert saved service"
                   value={selectedServiceId}
                   onChange={(e) => addServicePreset(e.target.value)}
-                  className="rounded-md border border-[#d1d5db] bg-white px-2.5 py-1.5 text-xs text-[#111827] focus:border-[#1d4ed8] focus:outline-none focus:ring-1 focus:ring-[#1d4ed8]"
+                  className="rounded-md border border-[#d1d5db] bg-white px-2.5 py-1.5 text-xs text-[#111827] focus:border-[var(--brand-color)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-color)]"
                 >
                   <option value="">+ Insert saved service...</option>
                   {services.map((srv) => (
@@ -545,7 +545,7 @@ export function InvoiceEditor({
                       onChange={(e) => updateItem(item.id, { description: e.target.value })}
                       placeholder="Service or part description"
                       aria-label={`Item ${idx + 1} description`}
-                      className="w-full rounded-md border border-[#d1d5db] bg-white px-2.5 py-1.5 text-sm font-medium text-[#111827] placeholder:font-normal placeholder:text-[#6b7280] focus:border-[#1d4ed8] focus:outline-none focus:ring-1 focus:ring-[#1d4ed8]"
+                      className="w-full rounded-md border border-[#d1d5db] bg-white px-2.5 py-1.5 text-sm font-medium text-[#111827] placeholder:font-normal placeholder:text-[#6b7280] focus:border-[var(--brand-color)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-color)]"
                     />
                     <div className="flex items-center gap-0.5 shrink-0 pt-1">
                       <button
@@ -591,7 +591,7 @@ export function InvoiceEditor({
                     onChange={(e) => updateItem(item.id, { details: e.target.value })}
                     placeholder="Optional work details (model, serial, notes)"
                     aria-label={`Item ${idx + 1} details`}
-                    className="w-full rounded-md border border-[#e5e7eb] bg-[#f9fafb] px-2.5 py-1.5 text-xs text-[#374151] placeholder:text-[#6b7280] focus:border-[#1d4ed8] focus:bg-white focus:outline-none"
+                    className="w-full rounded-md border border-[#e5e7eb] bg-[#f9fafb] px-2.5 py-1.5 text-xs text-[#374151] placeholder:text-[#6b7280] focus:border-[var(--brand-color)] focus:bg-white focus:outline-none"
                   />
 
                   <div className="grid grid-cols-[1fr_76px_1fr_auto] items-end gap-2">
@@ -607,7 +607,7 @@ export function InvoiceEditor({
                         onChange={(e) =>
                           updateItem(item.id, { quantity: parseFloat(e.target.value) || 0 })
                         }
-                        className="w-full rounded-md border border-[#d1d5db] px-2 py-1.5 font-mono text-xs tabular-nums text-[#111827] focus:border-[#1d4ed8] focus:outline-none"
+                        className="w-full rounded-md border border-[#d1d5db] px-2 py-1.5 font-mono text-xs tabular-nums text-[#111827] focus:border-[var(--brand-color)] focus:outline-none"
                       />
                     </div>
                     <div>
@@ -619,7 +619,7 @@ export function InvoiceEditor({
                         onChange={(e) =>
                           updateItem(item.id, { unit: e.target.value as BillingUnit })
                         }
-                        className="w-full rounded-md border border-[#d1d5db] bg-white px-1.5 py-1.5 text-xs text-[#111827] focus:border-[#1d4ed8] focus:outline-none"
+                        className="w-full rounded-md border border-[#d1d5db] bg-white px-1.5 py-1.5 text-xs text-[#111827] focus:border-[var(--brand-color)] focus:outline-none"
                       >
                         <option value="hr">hr</option>
                         <option value="flat">flat</option>
@@ -639,7 +639,7 @@ export function InvoiceEditor({
                         onChange={(e) =>
                           updateItem(item.id, { rate: parseFloat(e.target.value) || 0 })
                         }
-                        className="w-full rounded-md border border-[#d1d5db] px-2 py-1.5 font-mono text-xs tabular-nums text-[#111827] focus:border-[#1d4ed8] focus:outline-none"
+                        className="w-full rounded-md border border-[#d1d5db] px-2 py-1.5 font-mono text-xs tabular-nums text-[#111827] focus:border-[var(--brand-color)] focus:outline-none"
                       />
                     </div>
                     <label className="inline-flex h-[30px] items-center gap-1.5 text-xs text-[#4b5563] whitespace-nowrap">
@@ -647,7 +647,7 @@ export function InvoiceEditor({
                         type="checkbox"
                         checked={item.taxable}
                         onChange={(e) => updateItem(item.id, { taxable: e.target.checked })}
-                        className="h-3.5 w-3.5 rounded border-[#d1d5db] text-[#1d4ed8] focus:ring-[#1d4ed8]"
+                        className="h-3.5 w-3.5 rounded border-[#d1d5db] text-[var(--brand-color)] focus:ring-[var(--brand-color)]"
                       />
                       <span>Tax</span>
                     </label>

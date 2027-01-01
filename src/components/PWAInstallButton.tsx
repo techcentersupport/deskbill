@@ -29,8 +29,8 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
         onClick={handleClick}
         className={
           compact
-            ? 'inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-md border border-[#d1d5db] bg-white px-3 py-1.5 text-xs font-medium text-[#111827] transition-colors hover:bg-[#f3f4f6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]'
-            : 'inline-flex w-full items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-md bg-[#1d4ed8] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[#1e40af] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8] focus-visible:ring-offset-2'
+            ? 'inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-md border border-[#d1d5db] bg-white px-3 py-1.5 text-xs font-medium text-[#111827] transition-colors hover:bg-[#f3f4f6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)]'
+            : 'inline-flex w-full items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-md bg-[var(--brand-color)] px-3.5 py-2 text-xs font-medium text-[var(--brand-fg)] transition-colors hover:bg-[var(--brand-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)] focus-visible:ring-offset-2'
         }
       >
         <Download className="h-3.5 w-3.5 shrink-0" />
@@ -51,7 +51,7 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
           >
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-center gap-2.5">
-                <Monitor className="h-5 w-5 text-[#1d4ed8] shrink-0" />
+                <Monitor className="h-5 w-5 text-[var(--brand-color)] shrink-0" />
                 <h2 id="install-guide-title" className="text-base font-semibold text-[#111827]">
                   {isIOS ? 'Install on iPhone or iPad' : 'Install DeskBill on Your Computer'}
                 </h2>
@@ -59,7 +59,7 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
               <button
                 type="button"
                 onClick={() => setShowGuide(false)}
-                className="rounded-md p-1 text-[#6b7280] hover:bg-[#f3f4f6] hover:text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]"
+                className="rounded-md p-1 text-[#6b7280] hover:bg-[#f3f4f6] hover:text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)]"
                 aria-label="Close install instructions"
               >
                 <X className="h-4 w-4" />
@@ -92,7 +92,7 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
               <button
                 type="button"
                 onClick={() => setShowGuide(false)}
-                className="whitespace-nowrap rounded-md bg-[#111827] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[#1f2937] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]"
+                className="whitespace-nowrap rounded-md bg-[#111827] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[#1f2937] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)]"
               >
                 Done
               </button>

@@ -11,7 +11,7 @@ interface ServicesViewProps {
 }
 
 const INPUT_CLASS =
-  'w-full rounded-md border border-[#d1d5db] bg-white px-3 py-2 text-sm text-[#111827] placeholder:text-[#6b7280] focus:border-[#1d4ed8] focus:outline-none focus:ring-1 focus:ring-[#1d4ed8]';
+  'w-full rounded-md border border-[#d1d5db] bg-white px-3 py-2 text-sm text-[#111827] placeholder:text-[#6b7280] focus:border-[var(--brand-color)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-color)]';
 
 const LABEL_CLASS = 'mb-1 block text-xs font-medium text-[#374151]';
 
@@ -65,7 +65,7 @@ export function ServicesView({
         <button
           type="button"
           onClick={startNew}
-          className="inline-flex items-center gap-2 whitespace-nowrap shrink-0 self-start rounded-md bg-[#1d4ed8] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[#1e40af] sm:self-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]"
+          className="inline-flex items-center gap-2 whitespace-nowrap shrink-0 self-start rounded-md bg-[var(--brand-color)] px-4 py-2 text-xs font-medium text-[var(--brand-fg)] transition-colors hover:bg-[var(--brand-hover)] sm:self-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)]"
         >
           <Plus className="h-3.5 w-3.5" />
           <span>Add Service</span>
@@ -157,7 +157,7 @@ export function ServicesView({
                   type="checkbox"
                   checked={editing.taxable}
                   onChange={(e) => setEditing({ ...editing, taxable: e.target.checked })}
-                  className="h-4 w-4 rounded border-[#d1d5db] text-[#1d4ed8]"
+                  className="h-4 w-4 rounded border-[#d1d5db] text-[var(--brand-color)]"
                 />
                 <span>Taxable by default</span>
               </label>
@@ -174,7 +174,7 @@ export function ServicesView({
             </button>
             <button
               type="submit"
-              className="rounded-md bg-[#1d4ed8] px-4 py-2 text-xs font-medium text-white hover:bg-[#1e40af]"
+              className="rounded-md bg-[var(--brand-color)] px-4 py-2 text-xs font-medium text-[var(--brand-fg)] hover:bg-[var(--brand-hover)]"
             >
               Save Service
             </button>

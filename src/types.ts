@@ -6,11 +6,27 @@ export type BillingUnit = 'hr' | 'ea' | 'flat' | 'day';
 
 export type DiscountType = 'fixed' | 'percent';
 
-export type NavView = 'invoices' | 'editor' | 'clients' | 'services' | 'settings';
+export type NavView = 'invoices' | 'editor' | 'clients' | 'services' | 'users' | 'settings';
 
-export type InvoiceAccent = '#1d4ed8' | '#0f172a' | '#0f766e' | '#4338ca' | '#b45309';
+export type UserRole = 'admin' | 'user';
+
+export interface UserAccount {
+  id: string;
+  username: string;
+  displayName: string;
+  role: UserRole;
+  salt: string;
+  passwordHash: string;
+  iterations: number;
+  mustChangePassword: boolean;
+  createdAt: string;
+  lastLoginAt: string;
+}
+
+export type InvoiceAccent = string;
 
 export interface BusinessProfile {
+  appBrandName: string;
   fullName: string;
   businessSubtitle: string;
   email: string;
@@ -104,4 +120,5 @@ export interface BackupBundle {
   clients: Client[];
   services: ServiceItem[];
   invoices: Invoice[];
+  users?: UserAccount[];
 }

@@ -35,6 +35,35 @@ const JSON_FILE_TYPES: FilePickerOptions['types'] = [
   },
 ];
 
+export interface DesktopDataInfo {
+  dataFilePath: string;
+  dataFileName: string;
+  backupsDir: string;
+  exists: boolean;
+}
+
+export interface DeskbillDesktopRuntime {
+  isDesktopExe: true;
+  platform: string;
+  getDataInfo: () => Promise<DesktopDataInfo>;
+  readData: () => Promise<string | null>;
+  writeData: (raw: string) => Promise<{ dataFilePath: string; savedAt: string }>;
+  saveBackup: (raw: string) => Promise<{ path: string; filename: string; savedAt: string }>;
+  openFolder: (target?: 'data' | 'backups') => Promise<boolean>;
+  exportCopy: (raw: string) => Promise<{ path: string; filename: string } | null>;
+  importFile: () => Promise<{ content: string; filename: string } | null>;
+}
+
+export function getDesktopRuntime(): DeskbillDesktopRuntime | null {
+  if (typeof window === 'undefined') return null;
+  const candidate = (window as unknown as { deskbillRuntime?: Partial<DeskbillDesktopRuntime> })
+    .deskbillRuntime;
+  if (candidate && candidate.isDesktopExe && typeof candidate.getDataInfo === 'function') {
+    return candidate as DeskbillDesktopRuntime;
+  }
+  return null;
+}
+
 export function supportsFileSystemAccess(): boolean {
   if (typeof window === 'undefined') return false;
   const w = window as FsWindow;

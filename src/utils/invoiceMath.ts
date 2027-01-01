@@ -224,9 +224,9 @@ export function buildStandaloneInvoiceHtml(invoice: Invoice, profile: BusinessPr
             <div style="font-weight:600;color:#111827;">${escapeHtml(item.description || 'Service')}</div>
             ${item.details ? `<div style="margin-top:3px;font-size:12px;color:#4b5563;white-space:pre-line;">${escapeHtml(item.details)}</div>` : ''}
           </td>
-          <td style="padding:12px 8px;border-bottom:1px solid #e5e7eb;text-align:right;font-family:'IBM Plex Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums;vertical-align:top;white-space:nowrap;">${escapeHtml(String(qty))} ${escapeHtml(getUnitLabel(item.unit))}</td>
-          <td style="padding:12px 8px;border-bottom:1px solid #e5e7eb;text-align:right;font-family:'IBM Plex Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums;vertical-align:top;white-space:nowrap;">${escapeHtml(formatCurrency(rate, currency))}</td>
-          <td style="padding:12px 0;border-bottom:1px solid #e5e7eb;text-align:right;font-weight:600;font-family:'IBM Plex Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums;vertical-align:top;white-space:nowrap;">${escapeHtml(formatCurrency(lineTotal, currency))}</td>
+          <td style="padding:12px 8px;border-bottom:1px solid #e5e7eb;text-align:right;font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums;vertical-align:top;white-space:nowrap;">${escapeHtml(String(qty))} ${escapeHtml(getUnitLabel(item.unit))}</td>
+          <td style="padding:12px 8px;border-bottom:1px solid #e5e7eb;text-align:right;font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums;vertical-align:top;white-space:nowrap;">${escapeHtml(formatCurrency(rate, currency))}</td>
+          <td style="padding:12px 0;border-bottom:1px solid #e5e7eb;text-align:right;font-weight:600;font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums;vertical-align:top;white-space:nowrap;">${escapeHtml(formatCurrency(lineTotal, currency))}</td>
         </tr>`;
     })
     .join('');

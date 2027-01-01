@@ -3,8 +3,10 @@ import {
   FilePlus2,
   FileText,
   HardDrive,
+  LogOut,
   Menu,
   Settings,
+  ShieldCheck,
   Users,
   Wrench,
   X,
@@ -16,7 +18,10 @@ import type {
   Invoice,
   NavView,
   ServiceItem,
+  UserAccount,
 } from './types';
+import { createDefaultAdminAccount } from './utils/auth';
+import { applyBrandTheme, getDisplayBrandName, getEffectiveLogoUrl } from './utils/branding';
 import {
   formatInvoiceNumber,
   generateId,
@@ -26,6 +31,7 @@ import {
 import {
   clearFileHandle,
   formatBackupFilename,
+  getDesktopRuntime,
   loadFileHandle,
   loadLastBackupAt,
   pickExistingDatabaseFile,
@@ -48,23 +54,32 @@ import {
   loadInvoices,
   loadProfile,
   loadServices,
+  loadUsers,
+  parseBackupBundle,
   saveClients,
   saveInvoices,
   saveProfile,
   saveServices,
+  saveUsers,
 } from './utils/storage';
 import { ClientsView } from './components/ClientsView';
 import { InvoiceEditor } from './components/InvoiceEditor';
 import { InvoicesList } from './components/InvoicesList';
+import { LoginView } from './components/LoginView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { ServicesView } from './components/ServicesView';
 import { type LocalFileStatus, SettingsView } from './components/SettingsView';
+import { UsersView } from './components/UsersView';
 
 export default function App() {
   const [profile, setProfile] = useState<BusinessProfile>(() => loadProfile());
   const [clients, setClients] = useState<Client[]>(() => loadClients());
   const [services, setServices] = useState<ServiceItem[]>(() => loadServices());
   const [invoices, setInvoices] = useState<Invoice[]>(() => loadInvoices());
+  const [users, setUsers] = useState<UserAccount[]>(() => loadUsers());
+  const [usersReady, setUsersReady] = useState(() => loadUsers().length > 0);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [dismissPwPrompt, setDismissPwPrompt] = useState(false);
 
   const [view, setView] = useState<NavView>('invoices');
   const [activeInvoice, setActiveInvoice] = useState<Invoice | null>(null);
@@ -72,7 +87,11 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [pendingPrint, setPendingPrint] = useState(false);
 
-  const fsSupported = supportsFileSystemAccess();
+  const desktopRuntime = getDesktopRuntime();
+  const isDesktopExe = Boolean(desktopRuntime);
+  const fsSupported = !isDesktopExe && supportsFileSystemAccess();
+  const [desktopDataPath, setDesktopDataPath] = useState('');
+  const [desktopLoaded, setDesktopLoaded] = useState(!isDesktopExe);
   const [fileHandle, setFileHandle] = useState<FileSystemFileHandle | null>(null);
   const [fileStatus, setFileStatus] = useState<LocalFileStatus>('disconnected');
   const [fileLastSavedAt, setFileLastSavedAt] = useState('');
@@ -81,8 +100,82 @@ export default function App() {
   const skipNextFileWrite = useRef(true);
   const lastWrittenRef = useRef('');
 
+  const currentUser = users.find((u) => u.id === currentUserId) || null;
+
+  useEffect(() => {
+    if (!desktopRuntime) return;
+    let active = true;
+    void (async () => {
+      try {
+        const info = await desktopRuntime.getDataInfo();
+        if (!active) return;
+        setDesktopDataPath(info.dataFilePath);
+
+        if (info.exists) {
+          const raw = await desktopRuntime.readData();
+          if (!active) return;
+          if (raw) {
+            const bundle = parseBackupBundle(raw);
+            skipNextFileWrite.current = true;
+            setProfile(bundle.profile);
+            setClients(bundle.clients);
+            setServices(bundle.services);
+            setInvoices(bundle.invoices);
+            if (bundle.users && bundle.users.length > 0) {
+              setUsers(bundle.users);
+              saveUsers(bundle.users);
+              setUsersReady(true);
+            }
+            lastWrittenRef.current = JSON.stringify({
+              profile: bundle.profile,
+              clients: bundle.clients,
+              services: bundle.services,
+              invoices: bundle.invoices,
+              users: bundle.users && bundle.users.length > 0 ? bundle.users : users,
+            });
+            setFileLastSavedAt(bundle.exportedAt || new Date().toISOString());
+          }
+        }
+        setFileStatus('connected');
+      } catch (err) {
+        if (!active) return;
+        setFileStatus('error');
+        setFileError(err instanceof Error ? err.message : 'Could not open local data file.');
+      } finally {
+        if (active) setDesktopLoaded(true);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [desktopRuntime]);
+
+  useEffect(() => {
+    if (!desktopLoaded) return;
+    if (users.length > 0) {
+      setUsersReady(true);
+      return;
+    }
+    let active = true;
+    void (async () => {
+      try {
+        const defaultAdmin = await createDefaultAdminAccount();
+        if (!active) return;
+        setUsers([defaultAdmin]);
+        saveUsers([defaultAdmin]);
+      } finally {
+        if (active) setUsersReady(true);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [users.length, desktopLoaded]);
+
   useEffect(() => {
     saveProfile(profile);
+    applyBrandTheme(profile.invoiceAccent, profile.appBrandName);
   }, [profile]);
 
   useEffect(() => {
@@ -98,6 +191,12 @@ export default function App() {
   }, [invoices]);
 
   useEffect(() => {
+    if (users.length > 0) {
+      saveUsers(users);
+    }
+  }, [users]);
+
+  useEffect(() => {
     if (!fsSupported) return;
     let active = true;
     void (async () => {
@@ -111,16 +210,21 @@ export default function App() {
           const bundle = await readBundleFromHandle(remembered);
           if (!active) return;
           skipNextFileWrite.current = true;
+          const nextUsers = bundle.users && bundle.users.length > 0 ? bundle.users : users;
           lastWrittenRef.current = JSON.stringify({
             profile: bundle.profile,
             clients: bundle.clients,
             services: bundle.services,
             invoices: bundle.invoices,
+            users: nextUsers,
           });
           setProfile(bundle.profile);
           setClients(bundle.clients);
           setServices(bundle.services);
           setInvoices(bundle.invoices);
+          if (bundle.users && bundle.users.length > 0) {
+            setUsers(bundle.users);
+          }
           setFileStatus('connected');
           setFileLastSavedAt(bundle.exportedAt || new Date().toISOString());
         } catch (err) {
@@ -135,13 +239,39 @@ export default function App() {
     return () => {
       active = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fsSupported]);
 
   const isFileWritable = fileStatus === 'connected' || fileStatus === 'saving';
 
   useEffect(() => {
-    if (!fileHandle || !isFileWritable) return;
-    const signature = JSON.stringify({ profile, clients, services, invoices });
+    if (!desktopRuntime || !desktopLoaded || !usersReady) return;
+    const signature = JSON.stringify({ profile, clients, services, invoices, users });
+    if (signature === lastWrittenRef.current) return;
+
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          setFileStatus('saving');
+          const bundle = buildBackupBundle(profile, clients, services, invoices, users);
+          const result = await desktopRuntime.writeData(JSON.stringify(bundle));
+          lastWrittenRef.current = signature;
+          setDesktopDataPath(result.dataFilePath);
+          setFileStatus('connected');
+          setFileLastSavedAt(result.savedAt);
+          setFileError('');
+        } catch (err) {
+          setFileStatus('error');
+          setFileError(err instanceof Error ? err.message : 'Failed to write local data file.');
+        }
+      })();
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [desktopRuntime, desktopLoaded, usersReady, profile, clients, services, invoices, users]);
+
+  useEffect(() => {
+    if (desktopRuntime || !fileHandle || !isFileWritable) return;
+    const signature = JSON.stringify({ profile, clients, services, invoices, users });
     if (skipNextFileWrite.current) {
       skipNextFileWrite.current = false;
       lastWrittenRef.current = signature;
@@ -153,7 +283,7 @@ export default function App() {
       void (async () => {
         try {
           setFileStatus('saving');
-          const bundle = buildBackupBundle(profile, clients, services, invoices);
+          const bundle = buildBackupBundle(profile, clients, services, invoices, users);
           await writeBundleToHandle(fileHandle, bundle);
           lastWrittenRef.current = signature;
           setFileStatus('connected');
@@ -166,7 +296,7 @@ export default function App() {
       })();
     }, 450);
     return () => window.clearTimeout(timer);
-  }, [profile, clients, services, invoices, fileHandle, isFileWritable]);
+  }, [desktopRuntime, profile, clients, services, invoices, users, fileHandle, isFileWritable]);
 
   useEffect(() => {
     if (!pendingPrint || view !== 'editor' || !activeInvoice) return;
@@ -310,16 +440,49 @@ export default function App() {
     setServices((prev) => prev.filter((s) => s.id !== id));
   };
 
+  const handleSignIn = (user: UserAccount) => {
+    const now = new Date().toISOString();
+    setUsers((prev) =>
+      prev.map((u) => (u.id === user.id ? { ...u, lastLoginAt: now } : u))
+    );
+    setCurrentUserId(user.id);
+    setDismissPwPrompt(false);
+    setView('invoices');
+  };
+
+  const handleSignOut = () => {
+    setCurrentUserId(null);
+    setActiveInvoice(null);
+    setMobileMenuOpen(false);
+    setView('invoices');
+  };
+
+  const handleAddUser = (user: UserAccount) => {
+    if (!currentUser || currentUser.role !== 'admin') return;
+    setUsers((prev) => [...prev, user]);
+  };
+
+  const handleUpdateUser = (updated: UserAccount) => {
+    setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+  };
+
+  const handleDeleteUser = (id: string) => {
+    setUsers((prev) => prev.filter((u) => u.id !== id));
+  };
+
   const handleImportBackup = (bundle: BackupBundle) => {
     setProfile(bundle.profile);
     setClients(bundle.clients);
     setServices(bundle.services);
     setInvoices(bundle.invoices);
+    if (bundle.users && bundle.users.some((u) => u.role === 'admin')) {
+      setUsers(bundle.users);
+    }
   };
 
   const handleCreateDataFile = async () => {
     try {
-      const bundle = buildBackupBundle(profile, clients, services, invoices);
+      const bundle = buildBackupBundle(profile, clients, services, invoices, users);
       const handle = await pickNewDatabaseFile(bundle);
       if (!handle) return;
       skipNextFileWrite.current = true;
@@ -343,6 +506,9 @@ export default function App() {
       setClients(opened.bundle.clients);
       setServices(opened.bundle.services);
       setInvoices(opened.bundle.invoices);
+      if (opened.bundle.users && opened.bundle.users.some((u) => u.role === 'admin')) {
+        setUsers(opened.bundle.users);
+      }
       setFileStatus('connected');
       setFileLastSavedAt(opened.bundle.exportedAt || new Date().toISOString());
       setFileError('');
@@ -367,6 +533,9 @@ export default function App() {
       setClients(bundle.clients);
       setServices(bundle.services);
       setInvoices(bundle.invoices);
+      if (bundle.users && bundle.users.some((u) => u.role === 'admin')) {
+        setUsers(bundle.users);
+      }
       setFileStatus('connected');
       setFileLastSavedAt(bundle.exportedAt || new Date().toISOString());
       setFileError('');
@@ -384,9 +553,20 @@ export default function App() {
     setFileError('');
   };
 
-  const handleDownloadBackup = () => {
+  const handleOpenDataFolder = async (target: 'data' | 'backups' = 'data') => {
+    if (!desktopRuntime) return;
+    await desktopRuntime.openFolder(target);
+  };
+
+  const handleDownloadBackup = async () => {
     const now = new Date();
-    const bundle = buildBackupBundle(profile, clients, services, invoices);
+    const bundle = buildBackupBundle(profile, clients, services, invoices, users);
+    if (desktopRuntime) {
+      const saved = await desktopRuntime.saveBackup(JSON.stringify(bundle));
+      saveLastBackupAt(saved.savedAt);
+      setLastBackupAt(saved.savedAt);
+      return;
+    }
     triggerDownload(
       JSON.stringify(bundle, null, 2),
       formatBackupFilename(now),
@@ -410,27 +590,61 @@ export default function App() {
     setServices(DEFAULT_SERVICES);
     setInvoices([]);
     setActiveInvoice(null);
+    setCurrentUserId(null);
+    setUsers([]);
+    setUsersReady(false);
     setView('invoices');
   };
+
+  if (!usersReady) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#f6f7f9] p-4">
+        <div className="text-sm text-[#4b5563]">Preparing DeskBill...</div>
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <LoginView
+        profile={profile}
+        users={users}
+        onSignIn={handleSignIn}
+      />
+    );
+  }
+
+  const brandName = getDisplayBrandName(profile);
+  const logoUrl = getEffectiveLogoUrl(profile);
 
   const navItems: { id: NavView; label: string; icon: typeof FileText }[] = [
     { id: 'invoices', label: 'Invoices', icon: FileText },
     { id: 'editor', label: 'New Invoice', icon: FilePlus2 },
     { id: 'clients', label: 'Clients', icon: Users },
     { id: 'services', label: 'Services', icon: Wrench },
+    ...(currentUser.role === 'admin'
+      ? [{ id: 'users' as NavView, label: 'Users', icon: ShieldCheck }]
+      : []),
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
   const renderSidebarContent = () => (
     <div className="flex h-full flex-col justify-between">
       <div>
-        <div className="flex items-center justify-between px-5 py-5">
+        <div className="flex items-center justify-between gap-2 px-5 py-5">
           <button
             type="button"
             onClick={() => navigate('invoices')}
-            className="text-lg font-bold tracking-tight text-[#111827] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8] rounded"
+            className="flex min-w-0 items-center gap-2.5 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)]"
           >
-            DeskBill
+            <img
+              src={logoUrl}
+              alt=""
+              className="h-8 w-8 shrink-0 rounded-md object-contain mix-blend-multiply"
+            />
+            <span className="truncate text-lg font-bold tracking-tight text-[#111827]">
+              {brandName}
+            </span>
           </button>
           <button
             type="button"
@@ -451,9 +665,9 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => navigate(item.id)}
-                className={`flex w-full items-center gap-2.5 whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8] ${
+                className={`flex w-full items-center gap-2.5 whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)] ${
                   active
-                    ? 'bg-[#eff6ff] text-[#1d4ed8]'
+                    ? 'bg-[var(--brand-tint)] text-[var(--brand-color)]'
                     : 'text-[#374151] hover:bg-[#f3f4f6] hover:text-[#111827]'
                 }`}
               >
@@ -466,19 +680,41 @@ export default function App() {
       </div>
 
       <div className="space-y-3 border-t border-[#e2e5eb] p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="truncate text-xs font-semibold text-[#111827]">
+              {currentUser.displayName}
+            </div>
+            <div className="truncate text-[11px] text-[#6b7280]">
+              {currentUser.role === 'admin' ? 'Administrator' : 'User'}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            title="Sign out"
+            aria-label="Sign out"
+            className="rounded-md p-1.5 text-[#4b5563] hover:bg-[#f3f4f6] hover:text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)]"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
+        </div>
+
         <PWAInstallButton />
         <button
           type="button"
           onClick={() => navigate('settings')}
-          className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-[11px] text-[#4b5563] hover:text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]"
+          className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-[11px] text-[#4b5563] hover:text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)]"
         >
           <HardDrive className="h-3.5 w-3.5 shrink-0 text-[#6b7280]" />
           <span className="truncate">
-            {fileHandle
-              ? fileStatus === 'needs-permission'
-                ? `Reconnect ${fileHandle.name}`
-                : fileHandle.name
-              : 'Local storage · Set up file'}
+            {isDesktopExe
+              ? 'deskbill-data.json · Auto-saved'
+              : fileHandle
+                ? fileStatus === 'needs-permission'
+                  ? `Reconnect ${fileHandle.name}`
+                  : fileHandle.name
+                : 'Local storage · Set up file'}
           </span>
         </button>
       </div>
@@ -508,8 +744,8 @@ export default function App() {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="no-print flex items-center justify-between border-b border-[#e2e5eb] bg-white px-4 py-3 lg:hidden">
-          <div className="flex items-center gap-3">
+        <header className="no-print flex items-center justify-between gap-3 border-b border-[#e2e5eb] bg-white px-4 py-3 lg:hidden">
+          <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
@@ -518,14 +754,19 @@ export default function App() {
             >
               <Menu className="h-5 w-5" />
             </button>
-            <span className="text-base font-bold tracking-tight text-[#111827] whitespace-nowrap">
-              DeskBill
+            <img
+              src={logoUrl}
+              alt=""
+              className="h-7 w-7 shrink-0 rounded-md object-contain mix-blend-multiply"
+            />
+            <span className="truncate text-base font-bold tracking-tight text-[#111827]">
+              {brandName}
             </span>
           </div>
           <button
             type="button"
             onClick={() => handleNewInvoice()}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md bg-[#1d4ed8] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#1e40af]"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-[var(--brand-color)] px-3 py-1.5 text-xs font-medium text-[var(--brand-fg)] hover:bg-[var(--brand-hover)]"
           >
             <FilePlus2 className="h-3.5 w-3.5" />
             <span>New</span>
@@ -533,6 +774,30 @@ export default function App() {
         </header>
 
         <main className="flex-1 min-w-0">
+          {currentUser.mustChangePassword && !dismissPwPrompt && view !== 'settings' && (
+            <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-[#e2e5eb] bg-[var(--brand-tint)] px-4 py-2.5 text-xs text-[#111827] sm:px-8">
+              <span>
+                You are signed in with the default administrator password. Set your own password in Settings to secure this copy.
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => navigate('settings')}
+                  className="whitespace-nowrap rounded-md bg-[var(--brand-color)] px-3 py-1 text-xs font-medium text-[var(--brand-fg)] hover:bg-[var(--brand-hover)]"
+                >
+                  Change Password
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDismissPwPrompt(true)}
+                  className="whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium text-[#374151] hover:bg-black/5"
+                >
+                  Later
+                </button>
+              </div>
+            </div>
+          )}
+
           {fileHandle && fileStatus === 'needs-permission' && view !== 'settings' && (
             <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-[#e2e5eb] bg-[#fffbeb] px-4 py-2.5 text-xs text-[#92400e] sm:px-8">
               <span>
@@ -597,12 +862,25 @@ export default function App() {
             />
           )}
 
+          {view === 'users' && (
+            <UsersView
+              users={users}
+              currentUser={currentUser}
+              onAddUser={handleAddUser}
+              onUpdateUser={handleUpdateUser}
+              onDeleteUser={handleDeleteUser}
+            />
+          )}
+
           {view === 'settings' && (
             <SettingsView
+              currentUser={currentUser}
               profile={profile}
               clients={clients}
               services={services}
               invoices={invoices}
+              isDesktopExe={isDesktopExe}
+              desktopDataPath={desktopDataPath}
               fsSupported={fsSupported}
               connectedFileName={fileHandle?.name || ''}
               fileStatus={fileStatus}
@@ -613,8 +891,10 @@ export default function App() {
               onOpenDataFile={handleOpenDataFile}
               onReconnectDataFile={handleReconnectDataFile}
               onDisconnectDataFile={handleDisconnectDataFile}
+              onOpenDataFolder={handleOpenDataFolder}
               onDownloadBackup={handleDownloadBackup}
               onSaveProfile={setProfile}
+              onUpdateUser={handleUpdateUser}
               onImportBackup={handleImportBackup}
               onResetAllData={handleResetAllData}
             />

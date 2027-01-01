@@ -21,6 +21,7 @@ Because DeskBill is built inside a cloud web workspace, it cannot compile a Wind
 ## Where your data lives
 
 When running DeskBill as a Windows `.exe`:
-- DeskBill stores your records locally inside its own app window (no cloud, no account, no browser tabs).
-- Open **Settings** inside DeskBill to connect a standalone `.json` data file in any folder (such as `Documents` or a USB drive) so every change auto-saves directly to that file.
-- Use **Save Backup Snapshot (.json)** anytime to save dated backup copies.
+- On first launch, DeskBill **automatically creates** `Documents\DeskBill\deskbill-data.json` and a `Documents\DeskBill\backups\` folder (no manual setup required).
+- Every change to invoices, clients, services, user accounts, or settings auto-saves atomically straight to that file.
+- Open **Settings** inside DeskBill to open either folder in File Explorer or click **Save Backup Snapshot (.json)** to drop a dated backup directly into `Documents\DeskBill\backups\`.
+- Default first-time login: username **`admin`**, password **`admin`** (you'll be prompted to change it after signing in). Only administrators can create new user accounts under **Users**.

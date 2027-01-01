@@ -5,7 +5,9 @@ import type {
   Invoice,
   LineItem,
   ServiceItem,
+  UserAccount,
 } from '../types';
+import { isValidUserAccount } from './auth';
 import { addDaysISO, computeDueDate, formatInvoiceNumber, generateId, todayISO } from './invoiceMath';
 
 const KEYS = {
@@ -13,9 +15,11 @@ const KEYS = {
   clients: 'deskbill_v1_clients',
   services: 'deskbill_v1_services',
   invoices: 'deskbill_v1_invoices',
+  users: 'deskbill_v1_users',
 } as const;
 
 export const DEFAULT_PROFILE: BusinessProfile = {
+  appBrandName: '',
   fullName: '',
   businessSubtitle: 'Independent Computer Services & IT Support',
   email: '',
@@ -164,6 +168,20 @@ export function saveInvoices(invoices: Invoice[]): void {
   }
 }
 
+export function loadUsers(): UserAccount[] {
+  const stored = safeParse<unknown[]>(KEYS.users, []);
+  if (!Array.isArray(stored)) return [];
+  return stored.filter(isValidUserAccount);
+}
+
+export function saveUsers(users: UserAccount[]): void {
+  try {
+    window.localStorage.setItem(KEYS.users, JSON.stringify(users));
+  } catch {
+    // Ignore storage write failure
+  }
+}
+
 export function createBlankLineItem(defaultRate = 95): LineItem {
   return {
     id: generateId('li'),
@@ -267,7 +285,8 @@ export function buildBackupBundle(
   profile: BusinessProfile,
   clients: Client[],
   services: ServiceItem[],
-  invoices: Invoice[]
+  invoices: Invoice[],
+  users: UserAccount[] = []
 ): BackupBundle {
   return {
     app: 'DeskBill',
@@ -277,6 +296,7 @@ export function buildBackupBundle(
     clients,
     services,
     invoices,
+    users,
   };
 }
 
@@ -285,6 +305,9 @@ export function parseBackupBundle(raw: string): BackupBundle {
   if (!parsed || typeof parsed !== 'object' || parsed.app !== 'DeskBill') {
     throw new Error('Selected file is not a valid DeskBill backup.');
   }
+  const safeUsers = Array.isArray(parsed.users)
+    ? parsed.users.filter(isValidUserAccount)
+    : undefined;
   return {
     app: 'DeskBill',
     version: 1,
@@ -293,6 +316,7 @@ export function parseBackupBundle(raw: string): BackupBundle {
     clients: Array.isArray(parsed.clients) ? parsed.clients : [],
     services: Array.isArray(parsed.services) ? parsed.services : DEFAULT_SERVICES,
     invoices: Array.isArray(parsed.invoices) ? parsed.invoices : [],
+    users: safeUsers,
   };
 }
 

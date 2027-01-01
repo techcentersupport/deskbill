@@ -19,7 +19,18 @@ import type {
   InvoiceAccent,
   PaymentTerms,
   ServiceItem,
+  UserAccount,
 } from '../types';
+import { updateUserPassword, validatePassword, verifyPassword } from '../utils/auth';
+import {
+  DEFAULT_APP_NAME,
+  DEFAULT_BRAND_COLOR,
+  applyBrandTheme,
+  getEffectiveLogoUrl,
+  getSafeLogoUrl,
+  isValidHexColor,
+  normalizeHexColor,
+} from '../utils/branding';
 import { buildInvoicesCsv, formatInvoiceNumber, triggerDownload } from '../utils/invoiceMath';
 import { formatShortTimestamp } from '../utils/localFileDb';
 import { parseBackupBundle } from '../utils/storage';
@@ -28,10 +39,13 @@ import { PWAInstallButton } from './PWAInstallButton';
 export type LocalFileStatus = 'disconnected' | 'needs-permission' | 'connected' | 'saving' | 'error';
 
 interface SettingsViewProps {
+  currentUser: UserAccount;
   profile: BusinessProfile;
   clients: Client[];
   services: ServiceItem[];
   invoices: Invoice[];
+  isDesktopExe: boolean;
+  desktopDataPath: string;
   fsSupported: boolean;
   connectedFileName: string;
   fileStatus: LocalFileStatus;
@@ -42,14 +56,16 @@ interface SettingsViewProps {
   onOpenDataFile: () => Promise<void>;
   onReconnectDataFile: () => Promise<void>;
   onDisconnectDataFile: () => Promise<void>;
-  onDownloadBackup: () => void;
+  onOpenDataFolder: (target?: 'data' | 'backups') => Promise<void>;
+  onDownloadBackup: () => Promise<void> | void;
   onSaveProfile: (profile: BusinessProfile) => void;
+  onUpdateUser: (user: UserAccount) => void;
   onImportBackup: (bundle: BackupBundle) => void;
   onResetAllData: () => void;
 }
 
 const INPUT_CLASS =
-  'w-full rounded-md border border-[#d1d5db] bg-white px-3 py-2 text-sm text-[#111827] placeholder:text-[#6b7280] focus:border-[#1d4ed8] focus:outline-none focus:ring-1 focus:ring-[#1d4ed8]';
+  'w-full rounded-md border border-[#d1d5db] bg-white px-3 py-2 text-sm text-[#111827] placeholder:text-[#6b7280] focus:border-[var(--brand-color)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-color)]';
 
 const LABEL_CLASS = 'mb-1 block text-xs font-medium text-[#374151]';
 
@@ -59,11 +75,16 @@ const ACCENT_OPTIONS: { value: InvoiceAccent; label: string }[] = [
   { value: '#0f766e', label: 'Teal' },
   { value: '#4338ca', label: 'Indigo' },
   { value: '#b45309', label: 'Amber' },
+  { value: '#be123c', label: 'Crimson' },
+  { value: '#15803d', label: 'Forest' },
 ];
 
 export function SettingsView({
+  currentUser,
   profile,
   invoices,
+  isDesktopExe,
+  desktopDataPath,
   fsSupported,
   connectedFileName,
   fileStatus,
@@ -74,30 +95,58 @@ export function SettingsView({
   onOpenDataFile,
   onReconnectDataFile,
   onDisconnectDataFile,
+  onOpenDataFolder,
   onDownloadBackup,
   onSaveProfile,
+  onUpdateUser,
   onImportBackup,
   onResetAllData,
 }: SettingsViewProps) {
   const [form, setForm] = useState<BusinessProfile>(profile);
+  const [hexDraft, setHexDraft] = useState<string>(normalizeHexColor(profile.invoiceAccent));
   const [savedNotice, setSavedNotice] = useState('');
   const [backupNotice, setBackupNotice] = useState('');
   const [backupError, setBackupError] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [passwordNotice, setPasswordNotice] = useState('');
+  const [passwordError, setPasswordError] = useState('');
+  const [updatingPassword, setUpdatingPassword] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const patch = <K extends keyof BusinessProfile>(field: K, value: BusinessProfile[K]) => {
     setForm((prev) => ({ ...prev, [field]: value }));
   };
 
+  const applyLiveBrandColor = (nextHex: string) => {
+    setHexDraft(nextHex);
+    if (isValidHexColor(nextHex)) {
+      const normalized = normalizeHexColor(nextHex);
+      patch('invoiceAccent', normalized);
+      applyBrandTheme(normalized, form.appBrandName);
+    }
+  };
+
+  const applyLiveBrandName = (nextName: string) => {
+    patch('appBrandName', nextName);
+    applyBrandTheme(form.invoiceAccent, nextName);
+  };
+
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    const safeColor = normalizeHexColor(form.invoiceAccent);
     onSaveProfile({
       ...form,
+      appBrandName: (form.appBrandName || '').trim(),
+      invoiceAccent: safeColor,
       nextInvoiceNumber: Math.max(1, Math.floor(form.nextInvoiceNumber || 1)),
       defaultHourlyRate: Math.max(0, form.defaultHourlyRate || 0),
       defaultTaxRate: Math.max(0, form.defaultTaxRate || 0),
     });
+    setHexDraft(safeColor);
+    applyBrandTheme(safeColor, form.appBrandName);
     setSavedNotice('Settings saved locally');
     setTimeout(() => setSavedNotice(''), 2500);
   };
@@ -133,11 +182,15 @@ export function SettingsView({
     reader.readAsDataURL(file);
   };
 
-  const handleExportBackup = () => {
-    onDownloadBackup();
-    setBackupNotice('Dated backup file downloaded.');
+  const handleExportBackup = async () => {
+    await onDownloadBackup();
+    setBackupNotice(
+      isDesktopExe
+        ? 'Backup saved automatically to your DeskBill backups folder.'
+        : 'Dated backup file downloaded.'
+    );
     setBackupError('');
-    setTimeout(() => setBackupNotice(''), 3000);
+    setTimeout(() => setBackupNotice(''), 3500);
   };
 
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -171,6 +224,49 @@ export function SettingsView({
     );
   };
 
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordError('');
+    setPasswordNotice('');
+
+    if (!currentUser.mustChangePassword) {
+      if (!currentPassword) {
+        setPasswordError('Enter your current password.');
+        return;
+      }
+      const valid = await verifyPassword(currentUser, currentPassword);
+      if (!valid) {
+        setPasswordError('Current password is incorrect.');
+        return;
+      }
+    }
+
+    const pErr = validatePassword(newPassword);
+    if (pErr) {
+      setPasswordError(pErr);
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setPasswordError('New passwords do not match.');
+      return;
+    }
+
+    setUpdatingPassword(true);
+    try {
+      const updated = await updateUserPassword(currentUser, newPassword, false);
+      onUpdateUser(updated);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setPasswordNotice('Password updated.');
+      setTimeout(() => setPasswordNotice(''), 3000);
+    } catch (err) {
+      setPasswordError(err instanceof Error ? err.message : 'Could not update password.');
+    } finally {
+      setUpdatingPassword(false);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-[920px] space-y-6 p-4 sm:p-8">
       <div>
@@ -181,6 +277,143 @@ export function SettingsView({
       </div>
 
       <form onSubmit={handleSave} className="space-y-6">
+        <section className="space-y-4 rounded-lg border border-[#e2e5eb] bg-white p-5 sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-[#111827]">App & Invoice Branding</h2>
+              <p className="mt-1 text-xs text-[#6b7280]">
+                Customize the app name, logo, and brand color across the sidebar, sign-in screen, buttons, and printed invoices.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                patch('appBrandName', '');
+                applyLiveBrandColor(DEFAULT_BRAND_COLOR);
+                applyBrandTheme(DEFAULT_BRAND_COLOR, '');
+              }}
+              className="whitespace-nowrap text-xs font-medium text-[#6b7280] hover:text-[#111827]"
+            >
+              Reset defaults
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="brand-name" className={LABEL_CLASS}>
+                App Display Name
+              </label>
+              <input
+                id="brand-name"
+                type="text"
+                value={form.appBrandName || ''}
+                onChange={(e) => applyLiveBrandName(e.target.value)}
+                placeholder={DEFAULT_APP_NAME}
+                className={INPUT_CLASS}
+              />
+              <span className="mt-1 block text-[11px] text-[#6b7280]">
+                Shown in the sidebar header, sign-in screen, and window title.
+              </span>
+            </div>
+
+            <div>
+              <span className={LABEL_CLASS}>Logo (Optional, stored locally)</span>
+              <div className="flex flex-wrap items-center gap-3">
+                {getSafeLogoUrl(form.logoDataUrl) && (
+                  <img
+                    src={getSafeLogoUrl(form.logoDataUrl)}
+                    alt="Uploaded logo preview"
+                    className="h-10 max-w-[160px] rounded border border-[#e2e5eb] bg-white object-contain p-1"
+                  />
+                )}
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#d1d5db] bg-white px-3 py-2 text-xs font-medium text-[#111827] hover:bg-[#f3f4f6]">
+                  <Upload className="h-3.5 w-3.5 text-[#4b5563]" />
+                  <span>{form.logoDataUrl ? 'Replace Logo' : 'Upload Logo'}</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={handleLogoUpload}
+                    className="sr-only"
+                  />
+                </label>
+                {form.logoDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() => patch('logoDataUrl', '')}
+                    className="text-xs font-medium text-[#b91c1c] hover:underline"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="sm:col-span-2 space-y-2.5">
+              <span className={LABEL_CLASS}>Brand Color</span>
+              <div className="flex flex-wrap items-center gap-2">
+                {ACCENT_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => applyLiveBrandColor(opt.value)}
+                    className={`inline-flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      normalizeHexColor(form.invoiceAccent) === opt.value
+                        ? 'border-[#111827] bg-[#f9fafb] text-[#111827]'
+                        : 'border-[#e2e5eb] bg-white text-[#4b5563] hover:bg-[#f9fafb]'
+                    }`}
+                  >
+                    <span
+                      className="h-3 w-3 rounded-sm shrink-0"
+                      style={{ backgroundColor: opt.value }}
+                      aria-hidden="true"
+                    />
+                    <span>{opt.label}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <label className="inline-flex items-center gap-2 rounded-md border border-[#d1d5db] bg-white px-2.5 py-1.5 text-xs font-medium text-[#374151]">
+                  <input
+                    type="color"
+                    aria-label="Pick custom brand color"
+                    value={normalizeHexColor(form.invoiceAccent)}
+                    onChange={(e) => applyLiveBrandColor(e.target.value)}
+                    className="h-5 w-7 cursor-pointer rounded border-0 bg-transparent p-0"
+                  />
+                  <span>Custom Color</span>
+                </label>
+                <input
+                  type="text"
+                  aria-label="Brand hex color code"
+                  value={hexDraft}
+                  onChange={(e) => applyLiveBrandColor(e.target.value)}
+                  placeholder="#1d4ed8"
+                  className="w-28 rounded-md border border-[#d1d5db] bg-white px-2.5 py-1.5 font-mono text-xs text-[#111827] focus:border-[var(--brand-color)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-color)]"
+                />
+              </div>
+            </div>
+
+            <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-4 rounded-md border border-[#e2e5eb] bg-[#f9fafb] px-4 py-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src={getEffectiveLogoUrl(form)}
+                  alt="Brand preview"
+                  className="h-7 w-7 shrink-0 rounded-md object-contain mix-blend-multiply"
+                />
+                <span className="text-sm font-bold tracking-tight text-[#111827] truncate">
+                  {form.appBrandName?.trim() || form.fullName?.trim() || DEFAULT_APP_NAME}
+                </span>
+                <span className="rounded-md bg-[var(--brand-tint)] px-2.5 py-1 text-xs font-medium text-[var(--brand-color)]">
+                  Invoices
+                </span>
+              </div>
+              <span className="rounded-md bg-[var(--brand-color)] px-3 py-1.5 text-xs font-medium text-[var(--brand-fg)]">
+                Primary Button
+              </span>
+            </div>
+          </div>
+        </section>
+
         <section className="space-y-4 rounded-lg border border-[#e2e5eb] bg-white p-5 sm:p-6">
           <h2 className="text-sm font-semibold text-[#111827]">Your Letterhead</h2>
           <p className="text-xs text-[#6b7280]">
@@ -278,37 +511,6 @@ export function SettingsView({
                 placeholder="Optional"
                 className={INPUT_CLASS}
               />
-            </div>
-            <div className="sm:col-span-2">
-              <span className={LABEL_CLASS}>Logo (Optional, stored locally)</span>
-              <div className="flex flex-wrap items-center gap-3">
-                {form.logoDataUrl && (
-                  <img
-                    src={form.logoDataUrl}
-                    alt="Uploaded logo preview"
-                    className="h-10 max-w-[160px] rounded border border-[#e2e5eb] bg-white object-contain p-1"
-                  />
-                )}
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#d1d5db] bg-white px-3 py-1.5 text-xs font-medium text-[#111827] hover:bg-[#f3f4f6]">
-                  <Upload className="h-3.5 w-3.5 text-[#4b5563]" />
-                  <span>{form.logoDataUrl ? 'Replace Logo' : 'Upload Logo'}</span>
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    onChange={handleLogoUpload}
-                    className="sr-only"
-                  />
-                </label>
-                {form.logoDataUrl && (
-                  <button
-                    type="button"
-                    onClick={() => patch('logoDataUrl', '')}
-                    className="text-xs font-medium text-[#b91c1c] hover:underline"
-                  >
-                    Remove
-                  </button>
-                )}
-              </div>
             </div>
           </div>
         </section>
@@ -409,30 +611,6 @@ export function SettingsView({
               </select>
             </div>
             <div className="sm:col-span-3">
-              <span className={LABEL_CLASS}>Invoice Accent Color</span>
-              <div className="flex flex-wrap items-center gap-2">
-                {ACCENT_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => patch('invoiceAccent', opt.value)}
-                    className={`inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
-                      form.invoiceAccent === opt.value
-                        ? 'border-[#111827] bg-[#f9fafb] text-[#111827]'
-                        : 'border-[#e2e5eb] bg-white text-[#4b5563] hover:bg-[#f9fafb]'
-                    }`}
-                  >
-                    <span
-                      className="h-3 w-3 rounded-sm shrink-0"
-                      style={{ backgroundColor: opt.value }}
-                      aria-hidden="true"
-                    />
-                    <span>{opt.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="sm:col-span-3">
               <label htmlFor="prof-pay" className={LABEL_CLASS}>
                 Default Payment Instructions
               </label>
@@ -468,7 +646,7 @@ export function SettingsView({
             )}
             <button
               type="submit"
-              className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-[#1d4ed8] px-4 py-2 text-xs font-medium text-white hover:bg-[#1e40af] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]"
+              className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-[var(--brand-color)] px-4 py-2 text-xs font-medium text-[var(--brand-fg)] hover:bg-[var(--brand-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)]"
             >
               <Save className="h-3.5 w-3.5" />
               <span>Save Settings</span>
@@ -490,7 +668,52 @@ export function SettingsView({
           </div>
         </div>
 
-        {fsSupported ? (
+        {isDesktopExe ? (
+          <div className="space-y-3 rounded-md border border-[#e2e5eb] bg-[#f9fafb] p-4">
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <HardDrive className="mt-0.5 h-4 w-4 shrink-0 text-[#4b5563]" />
+                <div className="min-w-0">
+                  <div className="font-mono text-xs font-semibold text-[#111827] break-all">
+                    {desktopDataPath || 'Documents/DeskBill/deskbill-data.json'}
+                  </div>
+                  <div className="mt-0.5 text-xs text-[#4b5563]">
+                    {fileStatus === 'saving' && <span>Saving to local file...</span>}
+                    {fileStatus === 'error' && (
+                      <span className="text-[#b91c1c]">
+                        {fileError || 'Could not write to local data file.'}
+                      </span>
+                    )}
+                    {fileStatus !== 'saving' && fileStatus !== 'error' && (
+                      <span className="text-[#15803d]">
+                        Created automatically · Auto-saving locally
+                        {fileLastSavedAt ? ` · Last saved ${formatShortTimestamp(fileLastSavedAt)}` : ''}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void onOpenDataFolder('data')}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-[#d1d5db] bg-white px-3 py-1.5 text-xs font-medium text-[#111827] hover:bg-[#f3f4f6]"
+                >
+                  <FolderOpen className="h-3.5 w-3.5 text-[#4b5563]" />
+                  <span>Open Folder</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void onOpenDataFolder('backups')}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-[#d1d5db] bg-white px-3 py-1.5 text-xs font-medium text-[#111827] hover:bg-[#f3f4f6]"
+                >
+                  <FolderOpen className="h-3.5 w-3.5 text-[#4b5563]" />
+                  <span>Backups Folder</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : fsSupported ? (
           <div className="space-y-3 rounded-md border border-[#e2e5eb] bg-[#f9fafb] p-4">
             <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
               <div className="flex items-start gap-2.5 min-w-0">
@@ -530,7 +753,7 @@ export function SettingsView({
                     <button
                       type="button"
                       onClick={() => void onReconnectDataFile()}
-                      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md bg-[#1d4ed8] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#1e40af]"
+                      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md bg-[var(--brand-color)] px-3 py-1.5 text-xs font-medium text-[var(--brand-fg)] hover:bg-[var(--brand-hover)]"
                     >
                       <RefreshCw className="h-3.5 w-3.5" />
                       <span>Reconnect</span>
@@ -581,7 +804,7 @@ export function SettingsView({
             </span>
           </div>
           <p className="text-xs leading-relaxed text-[#4b5563]">
-            Each backup saves a dated snapshot containing your letterhead, clients, services, and every invoice.
+            Each backup saves a dated snapshot containing your letterhead, clients, services, user accounts, and every invoice.
           </p>
 
           {(backupNotice || backupError) && (
@@ -596,7 +819,7 @@ export function SettingsView({
           <div className="flex flex-wrap items-center gap-2.5 pt-1">
             <button
               type="button"
-              onClick={handleExportBackup}
+              onClick={() => void handleExportBackup()}
               className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-[#111827] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#1f2937]"
             >
               <Download className="h-3.5 w-3.5" />
@@ -631,43 +854,123 @@ export function SettingsView({
           </div>
         </div>
 
-        <div className="border-t border-[#e2e5eb] pt-4">
-          {confirmReset ? (
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="text-xs font-medium text-[#b91c1c]">
-                Clear all local browser data and disconnect any linked file?
-              </span>
+        {currentUser.role === 'admin' && (
+          <div className="border-t border-[#e2e5eb] pt-4">
+            {confirmReset ? (
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="text-xs font-medium text-[#b91c1c]">
+                  Clear all local browser data and disconnect any linked file?
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onResetAllData();
+                    setConfirmReset(false);
+                    setBackupNotice('All local data cleared. Any file on your hard drive was left untouched.');
+                  }}
+                  className="rounded-md bg-[#b91c1c] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#991b1b]"
+                >
+                  Yes, Clear Everything
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="rounded-md border border-[#d1d5db] bg-white px-3 py-1.5 text-xs font-medium text-[#374151] hover:bg-[#f3f4f6]"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
               <button
                 type="button"
-                onClick={() => {
-                  onResetAllData();
-                  setConfirmReset(false);
-                  setBackupNotice('All local data cleared. Any file on your hard drive was left untouched.');
-                }}
-                className="rounded-md bg-[#b91c1c] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#991b1b]"
+                onClick={() => setConfirmReset(true)}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#6b7280] hover:text-[#b91c1c]"
               >
-                Yes, Clear Everything
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Clear all local data</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setConfirmReset(false)}
-                className="rounded-md border border-[#d1d5db] bg-white px-3 py-1.5 text-xs font-medium text-[#374151] hover:bg-[#f3f4f6]"
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setConfirmReset(true)}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#6b7280] hover:text-[#b91c1c]"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              <span>Clear all local data</span>
-            </button>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </section>
+
+      <form
+        onSubmit={(e) => void handlePasswordSubmit(e)}
+        className="space-y-4 rounded-lg border border-[#e2e5eb] bg-white p-5 sm:p-6"
+      >
+        <div>
+          <h2 className="text-sm font-semibold text-[#111827]">Account & Password</h2>
+          <p className="mt-1 text-xs text-[#6b7280]">
+            Signed in as <span className="font-mono text-[#111827]">{currentUser.username}</span>{' '}
+            ({currentUser.role === 'admin' ? 'Administrator' : 'Standard User'}).
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {!currentUser.mustChangePassword && (
+            <div>
+              <label htmlFor="acct-cur-pw" className={LABEL_CLASS}>
+                Current Password
+              </label>
+              <input
+                id="acct-cur-pw"
+                type="password"
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                className={INPUT_CLASS}
+              />
+            </div>
+          )}
+          <div>
+            <label htmlFor="acct-new-pw" className={LABEL_CLASS}>
+              New Password
+            </label>
+            <input
+              id="acct-new-pw"
+              type="password"
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="At least 6 characters"
+              className={INPUT_CLASS}
+            />
+          </div>
+          <div>
+            <label htmlFor="acct-conf-pw" className={LABEL_CLASS}>
+              Confirm New Password
+            </label>
+            <input
+              id="acct-conf-pw"
+              type="password"
+              autoComplete="new-password"
+              value={confirmNewPassword}
+              onChange={(e) => setConfirmNewPassword(e.target.value)}
+              className={INPUT_CLASS}
+            />
+          </div>
+        </div>
+
+        {(passwordError || passwordNotice) && (
+          <p
+            className={`text-xs font-medium ${passwordError ? 'text-[#b91c1c]' : 'text-[#15803d]'}`}
+            role="status"
+          >
+            {passwordError || passwordNotice}
+          </p>
+        )}
+
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            disabled={updatingPassword}
+            className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-[#111827] px-4 py-2 text-xs font-medium text-white hover:bg-[#1f2937] disabled:opacity-60"
+          >
+            <Save className="h-3.5 w-3.5" />
+            <span>{updatingPassword ? 'Updating...' : 'Update Password'}</span>
+          </button>
+        </div>
+      </form>
     </div>
   );
 }

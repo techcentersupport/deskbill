@@ -156,7 +156,7 @@ export function InvoicesList({
             <button
               type="button"
               onClick={handleExportCsv}
-              className="inline-flex items-center gap-2 whitespace-nowrap shrink-0 rounded-md border border-[#d1d5db] bg-white px-3.5 py-2 text-xs font-medium text-[#111827] transition-colors hover:bg-[#f3f4f6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]"
+              className="inline-flex items-center gap-2 whitespace-nowrap shrink-0 rounded-md border border-[#d1d5db] bg-white px-3.5 py-2 text-xs font-medium text-[#111827] transition-colors hover:bg-[#f3f4f6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)]"
             >
               <FileSpreadsheet className="h-3.5 w-3.5 text-[#4b5563]" />
               <span>Export CSV</span>
@@ -165,7 +165,7 @@ export function InvoicesList({
           <button
             type="button"
             onClick={onNewInvoice}
-            className="inline-flex items-center gap-2 whitespace-nowrap shrink-0 rounded-md bg-[#1d4ed8] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[#1e40af] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8] focus-visible:ring-offset-2"
+            className="inline-flex items-center gap-2 whitespace-nowrap shrink-0 rounded-md bg-[var(--brand-color)] px-4 py-2 text-xs font-medium text-[var(--brand-fg)] transition-colors hover:bg-[var(--brand-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)] focus-visible:ring-offset-2"
           >
             <FilePlus2 className="h-3.5 w-3.5" />
             <span>New Invoice</span>
@@ -182,7 +182,7 @@ export function InvoicesList({
           <button
             type="button"
             onClick={onOpenSettings}
-            className="whitespace-nowrap shrink-0 self-start rounded-md border border-[#d1d5db] bg-white px-3.5 py-1.5 text-xs font-medium text-[#111827] transition-colors hover:bg-[#f3f4f6] sm:self-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]"
+            className="whitespace-nowrap shrink-0 self-start rounded-md border border-[#d1d5db] bg-white px-3.5 py-1.5 text-xs font-medium text-[#111827] transition-colors hover:bg-[#f3f4f6] sm:self-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)]"
           >
             Open Settings
           </button>
@@ -243,7 +243,7 @@ export function InvoicesList({
             <button
               type="button"
               onClick={onNewInvoice}
-              className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-[#1d4ed8] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[#1e40af] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]"
+              className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-[var(--brand-color)] px-4 py-2 text-xs font-medium text-[var(--brand-fg)] transition-colors hover:bg-[var(--brand-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)]"
             >
               <FilePlus2 className="h-3.5 w-3.5" />
               <span>Create First Invoice</span>
@@ -251,7 +251,7 @@ export function InvoicesList({
             <button
               type="button"
               onClick={onLoadExample}
-              className="inline-flex items-center gap-2 whitespace-nowrap rounded-md border border-[#d1d5db] bg-white px-4 py-2 text-xs font-medium text-[#111827] transition-colors hover:bg-[#f3f4f6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]"
+              className="inline-flex items-center gap-2 whitespace-nowrap rounded-md border border-[#d1d5db] bg-white px-4 py-2 text-xs font-medium text-[#111827] transition-colors hover:bg-[#f3f4f6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)]"
             >
               <Download className="h-3.5 w-3.5 text-[#4b5563]" />
               <span>Load Sample Invoice</span>
@@ -267,7 +267,7 @@ export function InvoicesList({
                   key={tab.id}
                   type="button"
                   onClick={() => setFilter(tab.id)}
-                  className={`whitespace-nowrap shrink-0 rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8] ${
+                  className={`whitespace-nowrap shrink-0 rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)] ${
                     filter === tab.id
                       ? 'bg-white text-[#111827] shadow-xs'
                       : 'text-[#4b5563] hover:text-[#111827]'
@@ -286,7 +286,7 @@ export function InvoicesList({
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search number or client..."
                 aria-label="Search invoices"
-                className="w-full rounded-md border border-[#d1d5db] bg-white py-1.5 pl-8 pr-3 text-xs text-[#111827] placeholder:text-[#6b7280] focus:border-[#1d4ed8] focus:outline-none focus:ring-1 focus:ring-[#1d4ed8]"
+                className="w-full rounded-md border border-[#d1d5db] bg-white py-1.5 pl-8 pr-3 text-xs text-[#111827] placeholder:text-[#6b7280] focus:border-[var(--brand-color)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-color)]"
               />
             </div>
           </div>
@@ -326,7 +326,7 @@ export function InvoicesList({
                           <button
                             type="button"
                             onClick={() => onEditInvoice(inv.id)}
-                            className="hover:text-[#1d4ed8] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8] rounded-sm"
+                            className="hover:text-[var(--brand-color)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)] rounded-sm"
                           >
                             {inv.invoiceNumber}
                           </button>
@@ -382,7 +382,7 @@ export function InvoicesList({
                                   onClick={() => onMarkPaid(inv.id)}
                                   title="Mark paid"
                                   aria-label={`Mark ${inv.invoiceNumber} as paid`}
-                                  className="rounded p-1.5 text-[#4b5563] hover:bg-[#ecfdf5] hover:text-[#15803d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]"
+                                  className="rounded p-1.5 text-[#4b5563] hover:bg-[#ecfdf5] hover:text-[#15803d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)]"
                                 >
                                   <Check className="h-3.5 w-3.5" />
                                 </button>
@@ -392,7 +392,7 @@ export function InvoicesList({
                                 onClick={() => onEditInvoice(inv.id)}
                                 title="Edit invoice"
                                 aria-label={`Edit ${inv.invoiceNumber}`}
-                                className="rounded p-1.5 text-[#4b5563] hover:bg-[#eff6ff] hover:text-[#1d4ed8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]"
+                                className="rounded p-1.5 text-[#4b5563] hover:bg-[var(--brand-tint)] hover:text-[var(--brand-color)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)]"
                               >
                                 <Pencil className="h-3.5 w-3.5" />
                               </button>
@@ -401,7 +401,7 @@ export function InvoicesList({
                                 onClick={() => onPrintInvoice(inv.id)}
                                 title="Print or save PDF"
                                 aria-label={`Print ${inv.invoiceNumber}`}
-                                className="rounded p-1.5 text-[#4b5563] hover:bg-[#f3f4f6] hover:text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]"
+                                className="rounded p-1.5 text-[#4b5563] hover:bg-[#f3f4f6] hover:text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)]"
                               >
                                 <Printer className="h-3.5 w-3.5" />
                               </button>
@@ -410,7 +410,7 @@ export function InvoicesList({
                                 onClick={() => onDuplicateInvoice(inv.id)}
                                 title="Duplicate invoice"
                                 aria-label={`Duplicate ${inv.invoiceNumber}`}
-                                className="rounded p-1.5 text-[#4b5563] hover:bg-[#f3f4f6] hover:text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]"
+                                className="rounded p-1.5 text-[#4b5563] hover:bg-[#f3f4f6] hover:text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)]"
                               >
                                 <Copy className="h-3.5 w-3.5" />
                               </button>
@@ -419,7 +419,7 @@ export function InvoicesList({
                                 onClick={() => setConfirmDeleteId(inv.id)}
                                 title="Delete invoice"
                                 aria-label={`Delete ${inv.invoiceNumber}`}
-                                className="rounded p-1.5 text-[#4b5563] hover:bg-[#fef2f2] hover:text-[#b91c1c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]"
+                                className="rounded p-1.5 text-[#4b5563] hover:bg-[#fef2f2] hover:text-[#b91c1c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color)]"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>

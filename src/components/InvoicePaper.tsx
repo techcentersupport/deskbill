@@ -1,4 +1,5 @@
 import type { BusinessProfile, Invoice } from '../types';
+import { getSafeLogoUrl, normalizeHexColor } from '../utils/branding';
 import {
   calculateInvoiceTotals,
   formatCurrency,
@@ -17,7 +18,8 @@ interface InvoicePaperProps {
 export function InvoicePaper({ invoice, profile }: InvoicePaperProps) {
   const totals = calculateInvoiceTotals(invoice);
   const currency = profile.currency || 'USD';
-  const accent = profile.invoiceAccent || '#1d4ed8';
+  const accent = normalizeHexColor(profile.invoiceAccent);
+  const logoUrl = getSafeLogoUrl(profile.logoDataUrl);
   const effectiveStatus = getEffectiveStatus(invoice);
 
   const statusTextColor =
@@ -50,9 +52,9 @@ export function InvoicePaper({ invoice, profile }: InvoicePaperProps) {
         style={{ borderColor: accent }}
       >
         <div className="min-w-0">
-          {profile.logoDataUrl && (
+          {logoUrl && (
             <img
-              src={profile.logoDataUrl}
+              src={logoUrl}
               alt={profile.fullName || 'Business logo'}
               className="mb-3 block max-h-12 max-w-[180px] object-contain"
             />
