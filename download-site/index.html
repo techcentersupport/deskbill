@@ -1,0 +1,736 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Download DeskBill — Windows &amp; macOS</title>
+  <meta name="description" content="Download the latest version of DeskBill for Windows and macOS. Free standalone offline invoicing and quote software." />
+  <link rel="icon" type="image/png" href="./icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --ink: #111827;
+      --ink-secondary: #374151;
+      --ink-muted: #4b5563;
+      --ink-subtle: #6b7280;
+      --border: #e2e5eb;
+      --border-strong: #d1d5db;
+      --brand: #1d4ed8;
+      --brand-hover: #1e40af;
+      --brand-tint: rgba(29, 78, 216, 0.08);
+      --brand-fg: #ffffff;
+      --radius: 10px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .mono {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .page {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .header-inner {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+      color: var(--ink);
+      font-weight: 800;
+      font-size: 18px;
+      letter-spacing: -0.02em;
+    }
+
+    .brand img {
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      object-fit: contain;
+    }
+
+    .header-link {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      text-decoration: none;
+      padding: 6px 10px;
+      border-radius: 6px;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .header-link:hover {
+      background: #f3f4f6;
+      color: var(--ink);
+    }
+
+    main {
+      flex: 1;
+      max-width: 960px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 56px 24px 72px;
+    }
+
+    .hero {
+      max-width: 640px;
+      margin: 0 auto 44px;
+      text-align: center;
+    }
+
+    .hero h1 {
+      margin: 0;
+      font-size: clamp(32px, 5vw, 44px);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+      color: var(--ink);
+    }
+
+    .hero p {
+      margin: 14px auto 0;
+      font-size: 16px;
+      color: var(--ink-muted);
+      max-width: 520px;
+    }
+
+    .release-meta {
+      margin-top: 16px;
+      font-size: 13px;
+      color: var(--ink-subtle);
+    }
+
+    .release-meta strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .card.is-recommended {
+      border-color: var(--brand);
+    }
+
+    .card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .os-heading {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .os-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 8px;
+      background: #f3f4f6;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .card.is-recommended .os-icon {
+      background: var(--brand-tint);
+      color: var(--brand);
+    }
+
+    .card h2 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .os-sub {
+      margin: 2px 0 0;
+      font-size: 13px;
+      color: var(--ink-subtle);
+    }
+
+    .rec-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--brand);
+      white-space: nowrap;
+      padding-top: 4px;
+    }
+
+    .btn-primary, .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      padding: 12px 16px;
+      border-radius: 7px;
+      font-size: 14px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: background 0.15s ease, border-color 0.15s ease;
+      cursor: pointer;
+      border: 1px solid transparent;
+    }
+
+    .btn-primary {
+      background: var(--brand);
+      color: var(--brand-fg);
+    }
+
+    .btn-primary:hover {
+      background: var(--brand-hover);
+    }
+
+    .btn-primary.is-dark {
+      background: var(--ink);
+      color: #ffffff;
+    }
+
+    .btn-primary.is-dark:hover {
+      background: #1f2937;
+    }
+
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--ink-secondary);
+      border-color: var(--border-strong);
+      font-size: 13px;
+      padding: 9px 14px;
+    }
+
+    .btn-secondary:hover {
+      background: #f9fafb;
+      color: var(--ink);
+    }
+
+    .btn-primary[aria-disabled="true"],
+    .btn-secondary[aria-disabled="true"] {
+      opacity: 0.5;
+      pointer-events: none;
+    }
+
+    .asset-meta {
+      margin-top: -10px;
+      font-size: 12px;
+      color: var(--ink-subtle);
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 18px;
+    }
+
+    .alt-links {
+      border-top: 1px solid var(--border);
+      padding-top: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .alt-note {
+      font-size: 12px;
+      color: var(--ink-subtle);
+      margin: 0;
+    }
+
+    .features {
+      margin-top: 32px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px 28px;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 24px;
+    }
+
+    .feature h3 {
+      margin: 0 0 4px;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .feature p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    .info-section {
+      margin-top: 20px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px 28px;
+    }
+
+    .info-section h3 {
+      margin: 0 0 10px;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .notes-body {
+      font-size: 13px;
+      color: var(--ink-muted);
+      white-space: pre-line;
+      margin: 0;
+    }
+
+    .install-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+
+    .install-grid p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    .install-grid strong {
+      color: var(--ink);
+    }
+
+    .notice {
+      margin-top: 16px;
+      padding: 12px 16px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: #fffbeb;
+      color: #92400e;
+      font-size: 13px;
+      text-align: center;
+      display: none;
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .footer-inner {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 18px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--ink-subtle);
+    }
+
+    footer a {
+      color: var(--ink-secondary);
+      text-decoration: none;
+      font-weight: 500;
+    }
+
+    footer a:hover {
+      text-decoration: underline;
+    }
+
+    @media (max-width: 720px) {
+      main {
+        padding: 36px 16px 56px;
+      }
+
+      .cards,
+      .features,
+      .install-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .card,
+      .features,
+      .info-section {
+        padding: 20px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header>
+      <div class="header-inner">
+        <a class="brand" href="./">
+          <img src="./icon.png" alt="DeskBill logo" />
+          <span>DeskBill</span>
+        </a>
+        <a id="all-releases-top" class="header-link" href="#" target="_blank" rel="noopener noreferrer">
+          All Releases
+        </a>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <h1>Download DeskBill</h1>
+        <p>
+          Standalone offline invoicing, quotes, client tracking, and printer-ready billing for Windows and macOS. Your data stays on your computer.
+        </p>
+        <div id="release-meta" class="release-meta">
+          Checking latest release…
+        </div>
+        <div id="notice-bar" class="notice" role="status"></div>
+      </section>
+
+      <section class="cards" aria-label="Desktop downloads">
+        <article id="card-windows" class="card">
+          <div class="card-top">
+            <div class="os-heading">
+              <div class="os-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M3 5.5L10.5 4.4V11.3H3V5.5ZM11.5 4.25L21 2.9V11.3H11.5V4.25ZM3 12.3H10.5V19.2L3 18.1V12.3ZM11.5 12.3H21V20.7L11.5 19.35V12.3Z"/>
+                </svg>
+              </div>
+              <div>
+                <h2>Windows</h2>
+                <p class="os-sub">Windows 10 &amp; 11 (64-bit)</p>
+              </div>
+            </div>
+            <span id="win-rec" class="rec-label" hidden>Recommended</span>
+          </div>
+
+          <a id="btn-win-setup" class="btn-primary is-dark" href="#" aria-disabled="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            <span>Download Installer (.exe)</span>
+          </a>
+          <div class="asset-meta mono">
+            <span id="win-setup-name">Setup installer</span>
+            <span id="win-setup-size"></span>
+          </div>
+
+          <div class="alt-links">
+            <a id="btn-win-portable" class="btn-secondary" href="#" aria-disabled="true">
+              <span id="win-portable-label">Portable Version (.exe)</span>
+            </a>
+            <p class="alt-note">No installation required. Run directly from any folder or USB drive.</p>
+          </div>
+        </article>
+
+        <article id="card-macos" class="card">
+          <div class="card-top">
+            <div class="os-heading">
+              <div class="os-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.32c.68-.83 1.14-1.98 1.01-3.12-.98.04-2.17.65-2.87 1.47-.63.72-1.18 1.89-1.03 3.01 1.09.08 2.21-.53 2.89-1.36"/>
+                </svg>
+              </div>
+              <div>
+                <h2>macOS</h2>
+                <p class="os-sub">Apple Silicon &amp; Intel (Universal)</p>
+              </div>
+            </div>
+            <span id="mac-rec" class="rec-label" hidden>Recommended</span>
+          </div>
+
+          <a id="btn-mac-pkg" class="btn-primary is-dark" href="#" aria-disabled="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            <span>Download Installer (.pkg)</span>
+          </a>
+          <div class="asset-meta mono">
+            <span id="mac-pkg-name">Universal installer</span>
+            <span id="mac-pkg-size"></span>
+          </div>
+
+          <div class="alt-links">
+            <a id="btn-mac-dmg" class="btn-secondary" href="#" aria-disabled="true">
+              <span id="mac-dmg-label">Disk Image (.dmg)</span>
+            </a>
+            <p class="alt-note">Open the disk image and drag DeskBill into your Applications folder.</p>
+          </div>
+        </article>
+      </section>
+
+      <section class="features" aria-label="Highlights">
+        <div class="feature">
+          <h3>Quotes to Invoices</h3>
+          <p>Create professional estimates and convert approved quotes into numbered invoices in one click.</p>
+        </div>
+        <div class="feature">
+          <h3>Local Backups</h3>
+          <p>Records auto-save to your Documents folder with built-in backup snapshots and easy restore.</p>
+        </div>
+        <div class="feature">
+          <h3>Automatic Updates</h3>
+          <p>The desktop installer checks GitHub Releases automatically so you stay on the latest version.</p>
+        </div>
+      </section>
+
+      <section id="notes-section" class="info-section" hidden>
+        <h3 id="notes-title">Release Notes</h3>
+        <p id="notes-body" class="notes-body"></p>
+      </section>
+
+      <section class="info-section">
+        <h3>First-Time Install Note</h3>
+        <div class="install-grid">
+          <p>
+            <strong>Windows:</strong> If Windows SmartScreen appears on first launch, click <strong>More info</strong> and then <strong>Run anyway</strong>.
+          </p>
+          <p>
+            <strong>macOS:</strong> If macOS blocks the first launch, <strong>Control-click (right-click)</strong> the installer or app and choose <strong>Open</strong>.
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="footer-inner">
+        <span>DeskBill Desktop</span>
+        <div style="display:flex;gap:16px;flex-wrap:wrap;">
+          <a id="footer-releases" href="#" target="_blank" rel="noopener noreferrer">Release History</a>
+          <a id="footer-repo" href="#" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      var INJECTED_REPO = '__GITHUB_REPOSITORY__';
+
+      function detectRepo() {
+        if (INJECTED_REPO && INJECTED_REPO.indexOf('__GITHUB_') !== 0 && /^[^/\s]+\/[^/\s]+$/.test(INJECTED_REPO)) {
+          return INJECTED_REPO;
+        }
+        var host = window.location.hostname || '';
+        var pathParts = (window.location.pathname || '').split('/').filter(Boolean);
+        if (host.endsWith('.github.io')) {
+          var owner = host.slice(0, -'.github.io'.length);
+          var repo = pathParts[0] || '';
+          if (owner && repo) return owner + '/' + repo;
+        }
+        return '';
+      }
+
+      function formatSize(bytes) {
+        if (!Number.isFinite(bytes) || bytes <= 0) return '';
+        var mb = bytes / (1024 * 1024);
+        return mb >= 1 ? mb.toFixed(1) + ' MB' : Math.round(bytes / 1024) + ' KB';
+      }
+
+      function isSafeGithubUrl(url) {
+        return typeof url === 'string' && /^https:\/\/github\.com\//.test(url);
+      }
+
+      function detectOS() {
+        var ua = (navigator.userAgent || '').toLowerCase();
+        var platform = (navigator.userAgentData && navigator.userAgentData.platform
+          ? navigator.userAgentData.platform
+          : navigator.platform || '').toLowerCase();
+        if (platform.indexOf('mac') >= 0 || ua.indexOf('mac os') >= 0) return 'mac';
+        if (platform.indexOf('win') >= 0 || ua.indexOf('windows') >= 0) return 'win';
+        return '';
+      }
+
+      function applyRecommendation() {
+        var os = detectOS();
+        var winCard = document.getElementById('card-windows');
+        var macCard = document.getElementById('card-macos');
+        var winBtn = document.getElementById('btn-win-setup');
+        var macBtn = document.getElementById('btn-mac-pkg');
+        var winRec = document.getElementById('win-rec');
+        var macRec = document.getElementById('mac-rec');
+
+        if (os === 'mac') {
+          macCard.classList.add('is-recommended');
+          macBtn.classList.remove('is-dark');
+          macRec.hidden = false;
+        } else {
+          winCard.classList.add('is-recommended');
+          winBtn.classList.remove('is-dark');
+          winRec.hidden = false;
+        }
+      }
+
+      function bindAsset(btnId, asset, fallbackUrl, labelId, sizeId) {
+        var btn = document.getElementById(btnId);
+        if (!btn) return;
+        if (asset && isSafeGithubUrl(asset.browser_download_url)) {
+          btn.href = asset.browser_download_url;
+          btn.removeAttribute('aria-disabled');
+          if (labelId && asset.name) {
+            document.getElementById(labelId).textContent = asset.name;
+          }
+          if (sizeId) {
+            document.getElementById(sizeId).textContent = formatSize(asset.size);
+          }
+        } else if (fallbackUrl && isSafeGithubUrl(fallbackUrl)) {
+          btn.href = fallbackUrl;
+          btn.removeAttribute('aria-disabled');
+        }
+      }
+
+      applyRecommendation();
+
+      var repo = detectRepo();
+      var metaEl = document.getElementById('release-meta');
+      var noticeEl = document.getElementById('notice-bar');
+
+      if (!repo) {
+        metaEl.textContent = 'Connect this page to your GitHub repository by deploying it through GitHub Actions.';
+        return;
+      }
+
+      var repoUrl = 'https://github.com/' + repo;
+      var releasesUrl = repoUrl + '/releases';
+      var latestPageUrl = repoUrl + '/releases/latest';
+
+      document.getElementById('all-releases-top').href = releasesUrl;
+      document.getElementById('footer-releases').href = releasesUrl;
+      document.getElementById('footer-repo').href = repoUrl;
+
+      fetch('https://api.github.com/repos/' + repo + '/releases/latest', {
+        headers: { Accept: 'application/vnd.github+json' },
+      })
+        .then(function (res) {
+          if (!res.ok) throw new Error(res.status === 404 ? 'no-release' : 'fetch-failed');
+          return res.json();
+        })
+        .then(function (release) {
+          var assets = Array.isArray(release.assets) ? release.assets : [];
+          var winSetup = assets.find(function (a) {
+            return /\.exe$/i.test(a.name) && !/portable/i.test(a.name);
+          });
+          var winPortable = assets.find(function (a) {
+            return /\.exe$/i.test(a.name) && /portable/i.test(a.name);
+          });
+          var macPkg = assets.find(function (a) {
+            return /\.pkg$/i.test(a.name);
+          });
+          var macDmg = assets.find(function (a) {
+            return /\.dmg$/i.test(a.name);
+          });
+
+          bindAsset('btn-win-setup', winSetup, latestPageUrl, 'win-setup-name', 'win-setup-size');
+          bindAsset('btn-win-portable', winPortable, latestPageUrl, null, null);
+          if (winPortable) {
+            var wpSize = formatSize(winPortable.size);
+            document.getElementById('win-portable-label').textContent =
+              'Portable Version (.exe)' + (wpSize ? ' · ' + wpSize : '');
+          }
+
+          bindAsset('btn-mac-pkg', macPkg, latestPageUrl, 'mac-pkg-name', 'mac-pkg-size');
+          bindAsset('btn-mac-dmg', macDmg, latestPageUrl, null, null);
+          if (macDmg) {
+            var mdSize = formatSize(macDmg.size);
+            document.getElementById('mac-dmg-label').textContent =
+              'Disk Image (.dmg)' + (mdSize ? ' · ' + mdSize : '');
+          }
+
+          var tag = release.tag_name || release.name || 'Latest';
+          var published = '';
+          if (release.published_at) {
+            var d = new Date(release.published_at);
+            if (!isNaN(d.getTime())) {
+              published = d.toLocaleDateString(undefined, {
+                year: 'numeric',
+                month: 'short',
+                day: 'numeric',
+              });
+            }
+          }
+
+          metaEl.textContent = '';
+          var prefix = document.createTextNode('Latest version: ');
+          var strongTag = document.createElement('strong');
+          strongTag.className = 'mono';
+          strongTag.textContent = tag;
+          metaEl.appendChild(prefix);
+          metaEl.appendChild(strongTag);
+          if (published) {
+            metaEl.appendChild(document.createTextNode(' · Released ' + published));
+          }
+
+          if (release.body && String(release.body).trim()) {
+            var notesSection = document.getElementById('notes-section');
+            var notesTitle = document.getElementById('notes-title');
+            var notesBody = document.getElementById('notes-body');
+            notesTitle.textContent = "What's New in " + tag;
+            notesBody.textContent = String(release.body).trim();
+            notesSection.hidden = false;
+          }
+        })
+        .catch(function (err) {
+          bindAsset('btn-win-setup', null, latestPageUrl, null, null);
+          bindAsset('btn-win-portable', null, latestPageUrl, null, null);
+          bindAsset('btn-mac-pkg', null, latestPageUrl, null, null);
+          bindAsset('btn-mac-dmg', null, latestPageUrl, null, null);
+
+          metaEl.textContent = 'View all available builds on GitHub Releases.';
+          noticeEl.style.display = 'block';
+          noticeEl.textContent =
+            err && err.message === 'no-release'
+              ? 'No published release was found yet. Run the desktop build workflow with "Publish EXE & PKG to GitHub Releases" checked, or push a version tag like v1.0.0.'
+              : 'Could not load release details right now. Use the download buttons above to open the latest GitHub Release directly.';
+        });
+    })();
+  </script>
+</body>
+</html>
