@@ -1,7 +1,7 @@
 {
   "name": "deskbill",
   "productName": "DeskBill",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Standalone offline invoice generator for independent computer services and IT support.",
   "author": "DeskBill",
   "private": true,
