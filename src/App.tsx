@@ -794,7 +794,7 @@ export default function App() {
 
   const handleCheckForUpdates = async (): Promise<DesktopUpdateEvent> => {
     if (!desktopRuntime?.checkForUpdates) {
-      return { status: 'error', message: 'Updates are only available in the Windows desktop app.' };
+      return { status: 'error', message: 'Updates are only available in the desktop app.' };
     }
     setUpdateState({ status: 'checking' });
     const result = await desktopRuntime.checkForUpdates();
@@ -807,7 +807,7 @@ export default function App() {
 
   const handleDownloadUpdate = async (): Promise<DesktopUpdateEvent> => {
     if (!desktopRuntime?.downloadUpdate) {
-      return { status: 'error', message: 'Updates are only available in the Windows desktop app.' };
+      return { status: 'error', message: 'Updates are only available in the desktop app.' };
     }
     setUpdateState((prev) => ({ ...prev, status: 'downloading', percent: 0 }));
     const result = await desktopRuntime.downloadUpdate();

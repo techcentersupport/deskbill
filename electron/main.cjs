@@ -343,7 +343,7 @@ function registerDesktopIpc() {
     if (!app.isPackaged) {
       return {
         status: 'error',
-        message: 'Automatic updates are available when running the installed Windows .exe.',
+        message: 'Automatic updates are available when running the installed desktop app.',
       };
     }
     if (!autoUpdater) {
@@ -372,7 +372,7 @@ function registerDesktopIpc() {
 
   ipcMain.handle('desktop:download-update', async () => {
     if (!app.isPackaged || !autoUpdater) {
-      return { status: 'error', message: 'Updates require the installed Windows .exe.' };
+      return { status: 'error', message: 'Updates require the installed desktop app.' };
     }
     try {
       await autoUpdater.downloadUpdate();
@@ -411,7 +411,26 @@ function resolveDistFile(requestUrl) {
 }
 
 function createAppMenu(mainWindow) {
+  const isMac = process.platform === 'darwin';
   const template = [
+    ...(isMac
+      ? [
+          {
+            label: app.name,
+            submenu: [
+              { role: 'about' },
+              { type: 'separator' },
+              { role: 'services' },
+              { type: 'separator' },
+              { role: 'hide' },
+              { role: 'hideOthers' },
+              { role: 'unhide' },
+              { type: 'separator' },
+              { role: 'quit' },
+            ],
+          },
+        ]
+      : []),
     {
       label: 'File',
       submenu: [
@@ -428,7 +447,7 @@ function createAppMenu(mainWindow) {
           click: () => mainWindow.webContents.print({ printBackground: true }),
         },
         { type: 'separator' },
-        { role: 'quit' },
+        isMac ? { role: 'close' } : { role: 'quit' },
       ],
     },
     { role: 'editMenu' },

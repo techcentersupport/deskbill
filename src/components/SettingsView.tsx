@@ -812,7 +812,7 @@ export function SettingsView({
               </p>
             ) : (
               <p className="mt-1 text-xs text-[#6b7280]">
-                Browser builds update automatically in the background. Automatic app installer updates run inside the Windows desktop app.
+                Browser builds update automatically in the background. Automatic app installer updates run inside the Windows and macOS desktop apps.
               </p>
             )}
           </div>
