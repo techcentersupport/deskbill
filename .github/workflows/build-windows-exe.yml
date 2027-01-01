@@ -1,0 +1,48 @@
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install web dependencies
+        run: npm install
+
+      - name: Build web app bundle
+        run: npx vite build --base=./
+
+      - name: Copy assets into Electron folder
+        shell: pwsh
+        run: |
+          if (Test-Path electron/dist) { Remove-Item -Recurse -Force electron/dist }
+          New-Item -ItemType Directory -Force -Path electron/assets | Out-Null
+          Copy-Item -Recurse dist electron/dist
+          Copy-Item public/pwa-512x512.png electron/assets/icon.png
+
+      - name: Build Windows EXE (Installer + Portable)
+        working-directory: electron
+        run: |
+          npm install
+          npm run dist:win
+
+      - name: Upload Windows EXE files
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeskBill-Windows-EXE
+          path: electron/release/*.exe

@@ -1,0 +1,232 @@
+import type { BackupBundle } from '../types';
+import { parseBackupBundle } from './storage';
+
+const IDB_NAME = 'deskbill_local_fs_v1';
+const IDB_STORE = 'handles';
+const IDB_KEY = 'database_file';
+const LAST_BACKUP_KEY = 'deskbill_v1_last_backup';
+
+interface FilePickerOptions {
+  suggestedName?: string;
+  multiple?: boolean;
+  excludeAcceptAllOption?: boolean;
+  types?: Array<{
+    description?: string;
+    accept: Record<string, string[]>;
+  }>;
+}
+
+interface FsWindow extends Window {
+  showSaveFilePicker?: (options?: FilePickerOptions) => Promise<FileSystemFileHandle>;
+  showOpenFilePicker?: (options?: FilePickerOptions) => Promise<FileSystemFileHandle[]>;
+}
+
+interface PermissionCapableHandle extends FileSystemFileHandle {
+  queryPermission?: (descriptor?: { mode?: 'read' | 'readwrite' }) => Promise<PermissionState>;
+  requestPermission?: (descriptor?: { mode?: 'read' | 'readwrite' }) => Promise<PermissionState>;
+}
+
+const JSON_FILE_TYPES: FilePickerOptions['types'] = [
+  {
+    description: 'DeskBill Database (.json)',
+    accept: {
+      'application/json': ['.json'],
+    },
+  },
+];
+
+export function supportsFileSystemAccess(): boolean {
+  if (typeof window === 'undefined') return false;
+  const w = window as FsWindow;
+  return typeof w.showSaveFilePicker === 'function' && typeof w.showOpenFilePicker === 'function';
+}
+
+function openHandleDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = window.indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(IDB_STORE)) {
+        db.createObjectStore(IDB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('Could not open local handle store.'));
+  });
+}
+
+export async function saveFileHandle(handle: FileSystemFileHandle): Promise<void> {
+  try {
+    const db = await openHandleDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(handle, IDB_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // IndexedDB unavailable
+  }
+}
+
+export async function loadFileHandle(): Promise<FileSystemFileHandle | null> {
+  if (typeof window === 'undefined' || !('indexedDB' in window)) return null;
+  try {
+    const db = await openHandleDb();
+    const result = await new Promise<FileSystemFileHandle | null>((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(IDB_KEY);
+      req.onsuccess = () => resolve((req.result as FileSystemFileHandle) || null);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return result;
+  } catch {
+    return null;
+  }
+}
+
+export async function clearFileHandle(): Promise<void> {
+  if (typeof window === 'undefined' || !('indexedDB' in window)) return;
+  try {
+    const db = await openHandleDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).delete(IDB_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // Ignore cleanup errors
+  }
+}
+
+export async function queryReadWritePermission(
+  handle: FileSystemFileHandle
+): Promise<PermissionState> {
+  const permHandle = handle as PermissionCapableHandle;
+  if (typeof permHandle.queryPermission !== 'function') return 'granted';
+  try {
+    return await permHandle.queryPermission({ mode: 'readwrite' });
+  } catch {
+    return 'prompt';
+  }
+}
+
+export async function requestReadWritePermission(
+  handle: FileSystemFileHandle
+): Promise<boolean> {
+  const permHandle = handle as PermissionCapableHandle;
+  if (typeof permHandle.requestPermission !== 'function') return true;
+  try {
+    const state = await permHandle.requestPermission({ mode: 'readwrite' });
+    return state === 'granted';
+  } catch {
+    return false;
+  }
+}
+
+export async function writeBundleToHandle(
+  handle: FileSystemFileHandle,
+  bundle: BackupBundle
+): Promise<void> {
+  const writable = await handle.createWritable();
+  await writable.write(JSON.stringify(bundle, null, 2));
+  await writable.close();
+}
+
+export async function readBundleFromHandle(
+  handle: FileSystemFileHandle
+): Promise<BackupBundle> {
+  const file = await handle.getFile();
+  const text = await file.text();
+  return parseBackupBundle(text);
+}
+
+export async function pickNewDatabaseFile(
+  initialBundle: BackupBundle
+): Promise<FileSystemFileHandle | null> {
+  const w = window as FsWindow;
+  if (!w.showSaveFilePicker) {
+    throw new Error('This browser does not support direct file saving. Use Chrome, Edge, or Brave.');
+  }
+  try {
+    const handle = await w.showSaveFilePicker({
+      suggestedName: 'deskbill-data.json',
+      types: JSON_FILE_TYPES,
+    });
+    await writeBundleToHandle(handle, initialBundle);
+    await saveFileHandle(handle);
+    return handle;
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') return null;
+    throw err;
+  }
+}
+
+export async function pickExistingDatabaseFile(): Promise<{
+  handle: FileSystemFileHandle;
+  bundle: BackupBundle;
+} | null> {
+  const w = window as FsWindow;
+  if (!w.showOpenFilePicker) {
+    throw new Error('This browser does not support direct file access. Use Chrome, Edge, or Brave.');
+  }
+  try {
+    const [handle] = await w.showOpenFilePicker({
+      multiple: false,
+      types: JSON_FILE_TYPES,
+    });
+    if (!handle) return null;
+    const granted = await requestReadWritePermission(handle);
+    if (!granted) {
+      throw new Error('Read/write permission was denied for the selected file.');
+    }
+    const bundle = await readBundleFromHandle(handle);
+    await saveFileHandle(handle);
+    return { handle, bundle };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') return null;
+    throw err;
+  }
+}
+
+export function loadLastBackupAt(): string {
+  try {
+    return window.localStorage.getItem(LAST_BACKUP_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveLastBackupAt(iso: string): void {
+  try {
+    window.localStorage.setItem(LAST_BACKUP_KEY, iso);
+  } catch {
+    // Ignore storage failure
+  }
+}
+
+export function formatBackupFilename(date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  return `deskbill-backup-${y}-${m}-${d}-${hh}${mm}.json`;
+}
+
+export function formatShortTimestamp(iso: string): string {
+  if (!iso) return 'Never';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return 'Never';
+  return date.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
