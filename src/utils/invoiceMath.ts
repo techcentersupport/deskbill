@@ -302,7 +302,7 @@ export function buildStandaloneInvoiceHtml(invoice: Invoice, profile: BusinessPr
     thead { display: table-header-group; }
     tr { break-inside: avoid; page-break-inside: avoid; }
     @media print {
-      @page { size: letter; margin: 0.45in 0.5in; }
+      @page { size: letter; margin: 0.45in 0.5in; background: #ffffff; }
       body { margin: 0 !important; padding: 0 !important; background: #ffffff !important; font-size: 11pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
       .sheet { border: none !important; outline: none !important; box-shadow: none !important; margin: 0 !important; padding: 0 !important; max-width: none !important; }
     }
