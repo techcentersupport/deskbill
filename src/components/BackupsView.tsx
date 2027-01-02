@@ -62,6 +62,7 @@ interface BackupsViewProps {
   onReconnectDataFile: () => Promise<void>;
   onDisconnectDataFile: () => Promise<void>;
   onOpenDataFolder: (target?: 'data' | 'backups') => Promise<void>;
+  onChangeDataFolder?: () => void;
 }
 
 export function BackupsView({
@@ -89,6 +90,7 @@ export function BackupsView({
   onReconnectDataFile,
   onDisconnectDataFile,
   onOpenDataFolder,
+  onChangeDataFolder,
 }: BackupsViewProps) {
   const desktopRuntime = getDesktopRuntime();
   const canListDesktopBackups = Boolean(desktopRuntime?.listBackups && desktopRuntime?.readBackup);
@@ -660,6 +662,16 @@ export function BackupsView({
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {onChangeDataFolder && (
+                <button
+                  type="button"
+                  onClick={onChangeDataFolder}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-[#d1d5db] bg-white px-3 py-1.5 text-xs font-medium text-[#111827] hover:bg-[#f3f4f6]"
+                >
+                  <HardDrive className="h-3.5 w-3.5 text-[#4b5563]" />
+                  <span>Change Folder</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void onOpenDataFolder('data')}

@@ -35,6 +35,7 @@ import {
 } from './utils/invoiceMath';
 import {
   type BackupReminderDays,
+  type DesktopDataInfo,
   type DesktopUpdateConfig,
   type DesktopUpdateEvent,
   clearFileHandle,
@@ -43,6 +44,7 @@ import {
   isBackupOverdue,
   loadAutoDailyBackup,
   loadBackupReminderDays,
+  loadBrowserStorageSetupDone,
   loadFileHandle,
   loadLastAutoBackupDay,
   loadLastBackupAt,
@@ -53,6 +55,7 @@ import {
   requestReadWritePermission,
   saveAutoDailyBackup,
   saveBackupReminderDays,
+  saveBrowserStorageSetupDone,
   saveLastAutoBackupDay,
   saveLastBackupAt,
   supportsFileSystemAccess,
@@ -81,6 +84,7 @@ import {
 } from './utils/storage';
 import { BackupsView } from './components/BackupsView';
 import { ClientsView } from './components/ClientsView';
+import { DataLocationDialog } from './components/DataLocationDialog';
 import { InvoiceEditor } from './components/InvoiceEditor';
 import { InvoicesList } from './components/InvoicesList';
 import { LoginView } from './components/LoginView';
@@ -130,12 +134,54 @@ export default function App() {
   });
   const [updateState, setUpdateState] = useState<DesktopUpdateEvent>({ status: 'idle' });
   const [dismissUpdateBanner, setDismissUpdateBanner] = useState(false);
+  const [desktopDataDir, setDesktopDataDir] = useState('');
+  const [desktopDefaultDir, setDesktopDefaultDir] = useState('');
+  const [desktopHasData, setDesktopHasData] = useState(false);
+  const [showDataLocationDialog, setShowDataLocationDialog] = useState(false);
+  const [dataLocationIsFirstRun, setDataLocationIsFirstRun] = useState(false);
+  const [showBrowserLocationPrompt, setShowBrowserLocationPrompt] = useState(
+    () => !isDesktopExe && !loadBrowserStorageSetupDone()
+  );
   const skipNextFileWrite = useRef(true);
   const lastWrittenRef = useRef('');
 
   const currentUser = users.find((u) => u.id === currentUserId) || null;
   const realInvoices = invoices.filter((doc) => !isQuoteDocument(doc));
   const quotes = invoices.filter((doc) => isQuoteDocument(doc));
+
+  const applyDesktopBundle = async (info: DesktopDataInfo) => {
+    setDesktopDataPath(info.dataFilePath);
+    if (info.dataDir) setDesktopDataDir(info.dataDir);
+    if (info.defaultDataDir) setDesktopDefaultDir(info.defaultDataDir);
+    setDesktopHasData(info.exists);
+
+    if (info.exists && desktopRuntime) {
+      const raw = await desktopRuntime.readData();
+      if (raw) {
+        const bundle = parseBackupBundle(raw);
+        skipNextFileWrite.current = true;
+        setProfile(bundle.profile);
+        setClients(bundle.clients);
+        setServices(bundle.services);
+        setInvoices(bundle.invoices);
+        if (bundle.users && bundle.users.length > 0) {
+          setUsers(bundle.users);
+          saveUsers(bundle.users);
+          setUsersReady(true);
+        }
+        lastWrittenRef.current = JSON.stringify({
+          profile: bundle.profile,
+          clients: bundle.clients,
+          services: bundle.services,
+          invoices: bundle.invoices,
+          users: bundle.users && bundle.users.length > 0 ? bundle.users : users,
+        });
+        setFileLastSavedAt(bundle.exportedAt || new Date().toISOString());
+      }
+    }
+    setFileStatus('connected');
+    setFileError('');
+  };
 
   useEffect(() => {
     if (!desktopRuntime) return;
@@ -145,39 +191,23 @@ export default function App() {
         const info = await desktopRuntime.getDataInfo();
         if (!active) return;
         setDesktopDataPath(info.dataFilePath);
+        if (info.dataDir) setDesktopDataDir(info.dataDir);
+        if (info.defaultDataDir) setDesktopDefaultDir(info.defaultDataDir);
+        setDesktopHasData(info.exists);
 
-        if (info.exists) {
-          const raw = await desktopRuntime.readData();
-          if (!active) return;
-          if (raw) {
-            const bundle = parseBackupBundle(raw);
-            skipNextFileWrite.current = true;
-            setProfile(bundle.profile);
-            setClients(bundle.clients);
-            setServices(bundle.services);
-            setInvoices(bundle.invoices);
-            if (bundle.users && bundle.users.length > 0) {
-              setUsers(bundle.users);
-              saveUsers(bundle.users);
-              setUsersReady(true);
-            }
-            lastWrittenRef.current = JSON.stringify({
-              profile: bundle.profile,
-              clients: bundle.clients,
-              services: bundle.services,
-              invoices: bundle.invoices,
-              users: bundle.users && bundle.users.length > 0 ? bundle.users : users,
-            });
-            setFileLastSavedAt(bundle.exportedAt || new Date().toISOString());
-          }
+        if (info.needsSetup && desktopRuntime.setDataFolder) {
+          setDataLocationIsFirstRun(true);
+          setShowDataLocationDialog(true);
+          return;
         }
-        setFileStatus('connected');
+
+        await applyDesktopBundle(info);
+        if (active) setDesktopLoaded(true);
       } catch (err) {
         if (!active) return;
         setFileStatus('error');
         setFileError(err instanceof Error ? err.message : 'Could not open local data file.');
-      } finally {
-        if (active) setDesktopLoaded(true);
+        setDesktopLoaded(true);
       }
     })();
     return () => {
@@ -839,6 +869,70 @@ export default function App() {
     setView('invoices');
   };
 
+  const handleConfirmDesktopFolder = async (options: {
+    folderPath?: string;
+    useDefault?: boolean;
+    migrateExisting?: boolean;
+  }): Promise<DesktopDataInfo> => {
+    if (!desktopRuntime?.setDataFolder) {
+      throw new Error('Folder selection is only available in the desktop app.');
+    }
+    const saved = await desktopRuntime.setDataFolder(options);
+    if (saved.exists) {
+      await applyDesktopBundle(saved);
+    } else {
+      setDesktopDataPath(saved.dataFilePath);
+      if (saved.dataDir) setDesktopDataDir(saved.dataDir);
+      if (saved.defaultDataDir) setDesktopDefaultDir(saved.defaultDataDir);
+      setDesktopHasData(false);
+      lastWrittenRef.current = '';
+      setFileStatus('connected');
+      setFileError('');
+    }
+    setShowDataLocationDialog(false);
+    setDataLocationIsFirstRun(false);
+    setDesktopLoaded(true);
+    return saved;
+  };
+
+  const handleOpenChangeDataFolder = () => {
+    setDataLocationIsFirstRun(false);
+    setShowDataLocationDialog(true);
+  };
+
+  const handleBrowserFirstRunCreate = async () => {
+    await handleCreateDataFile();
+    saveBrowserStorageSetupDone(true);
+    setShowBrowserLocationPrompt(false);
+  };
+
+  const handleBrowserFirstRunOpen = async () => {
+    await handleOpenDataFile();
+    saveBrowserStorageSetupDone(true);
+    setShowBrowserLocationPrompt(false);
+  };
+
+  const handleUseBrowserStorage = () => {
+    saveBrowserStorageSetupDone(true);
+    setShowBrowserLocationPrompt(false);
+  };
+
+  if (isDesktopExe && showDataLocationDialog && dataLocationIsFirstRun) {
+    return (
+      <div className="min-h-screen bg-[#f6f7f9]">
+        <DataLocationDialog
+          mode="desktop"
+          isFirstRun={true}
+          defaultDataDir={desktopDefaultDir || 'Documents/DeskBill'}
+          currentDataDir={desktopDataDir}
+          hasExistingCurrentData={desktopHasData}
+          onChooseDesktopFolder={desktopRuntime?.chooseDataFolder}
+          onConfirmDesktopFolder={handleConfirmDesktopFolder}
+        />
+      </div>
+    );
+  }
+
   if (!usersReady) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#f6f7f9] p-4">
@@ -1246,6 +1340,7 @@ export default function App() {
               onReconnectDataFile={handleReconnectDataFile}
               onDisconnectDataFile={handleDisconnectDataFile}
               onOpenDataFolder={handleOpenDataFolder}
+              onChangeDataFolder={desktopRuntime?.setDataFolder ? handleOpenChangeDataFolder : undefined}
             />
           )}
 
@@ -1286,6 +1381,34 @@ export default function App() {
           )}
         </main>
       </div>
+
+      {isDesktopExe && showDataLocationDialog && !dataLocationIsFirstRun && (
+        <DataLocationDialog
+          mode="desktop"
+          isFirstRun={false}
+          defaultDataDir={desktopDefaultDir || 'Documents/DeskBill'}
+          currentDataDir={desktopDataDir}
+          hasExistingCurrentData={desktopHasData}
+          onChooseDesktopFolder={desktopRuntime?.chooseDataFolder}
+          onConfirmDesktopFolder={handleConfirmDesktopFolder}
+          onCancel={() => setShowDataLocationDialog(false)}
+        />
+      )}
+
+      {!isDesktopExe &&
+        showBrowserLocationPrompt &&
+        !fileHandle &&
+        invoices.length === 0 &&
+        clients.length === 0 && (
+          <DataLocationDialog
+            mode="browser"
+            isFirstRun={true}
+            fsSupported={fsSupported}
+            onCreateBrowserFile={handleBrowserFirstRunCreate}
+            onOpenBrowserFile={handleBrowserFirstRunOpen}
+            onUseBrowserStorage={handleUseBrowserStorage}
+          />
+        )}
 
       <OfflineIndicator />
     </div>

@@ -38,8 +38,12 @@ const JSON_FILE_TYPES: FilePickerOptions['types'] = [
 export interface DesktopDataInfo {
   dataFilePath: string;
   dataFileName: string;
+  dataDir?: string;
+  defaultDataDir?: string;
   backupsDir: string;
   exists: boolean;
+  needsSetup?: boolean;
+  isCustomLocation?: boolean;
 }
 
 export interface DesktopBackupEntry {
@@ -67,6 +71,12 @@ export interface DeskbillDesktopRuntime {
   isDesktopExe: true;
   platform: string;
   getDataInfo: () => Promise<DesktopDataInfo>;
+  chooseDataFolder?: () => Promise<{ folderPath: string; hasExistingData: boolean } | null>;
+  setDataFolder?: (options: {
+    folderPath?: string;
+    useDefault?: boolean;
+    migrateExisting?: boolean;
+  }) => Promise<DesktopDataInfo>;
   readData: () => Promise<string | null>;
   writeData: (raw: string) => Promise<{ dataFilePath: string; savedAt: string }>;
   saveBackup: (raw: string) => Promise<{ path: string; filename: string; savedAt: string }>;
@@ -379,4 +389,26 @@ export function formatFileSize(bytes: number): string {
   const kb = bytes / 1024;
   if (kb < 1024) return `${kb.toFixed(kb < 10 ? 1 : 0)} KB`;
   return `${(kb / 1024).toFixed(1)} MB`;
+}
+
+const BROWSER_SETUP_DONE_KEY = 'deskbill_v1_storage_setup_done';
+
+export function loadBrowserStorageSetupDone(): boolean {
+  try {
+    return window.localStorage.getItem(BROWSER_SETUP_DONE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveBrowserStorageSetupDone(done = true): void {
+  try {
+    if (done) {
+      window.localStorage.setItem(BROWSER_SETUP_DONE_KEY, '1');
+    } else {
+      window.localStorage.removeItem(BROWSER_SETUP_DONE_KEY);
+    }
+  } catch {
+    // Ignore storage failure
+  }
 }

@@ -48,15 +48,20 @@
 
   html,
   body,
-  #root {
+  #root,
+  #root > *,
+  main {
     background: #ffffff !important;
+    background-color: #ffffff !important;
     color: #111827 !important;
     margin: 0 !important;
     padding: 0 !important;
     min-height: 0 !important;
     height: auto !important;
     border: none !important;
+    outline: none !important;
     box-shadow: none !important;
+    border-radius: 0 !important;
     font-size: 11pt !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;

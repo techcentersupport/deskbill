@@ -4,6 +4,8 @@ contextBridge.exposeInMainWorld('deskbillRuntime', {
   isDesktopExe: true,
   platform: process.platform,
   getDataInfo: () => ipcRenderer.invoke('desktop:get-info'),
+  chooseDataFolder: () => ipcRenderer.invoke('desktop:choose-data-folder'),
+  setDataFolder: (options) => ipcRenderer.invoke('desktop:set-data-folder', options),
   readData: () => ipcRenderer.invoke('desktop:read-data'),
   writeData: (raw) => ipcRenderer.invoke('desktop:write-data', raw),
   saveBackup: (raw) => ipcRenderer.invoke('desktop:save-backup', raw),

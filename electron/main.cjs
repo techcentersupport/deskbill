@@ -37,18 +37,55 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
-function getDataPaths() {
-  let baseDir;
+function getStorageConfigPath() {
+  return path.join(app.getPath('userData'), 'storage-config.json');
+}
+
+function getDefaultBaseDir() {
   try {
-    baseDir = path.join(app.getPath('documents'), 'DeskBill');
-    fs.mkdirSync(baseDir, { recursive: true });
+    return path.join(app.getPath('documents'), 'DeskBill');
   } catch {
-    baseDir = path.join(app.getPath('userData'), 'DeskBill');
-    fs.mkdirSync(baseDir, { recursive: true });
+    return path.join(app.getPath('userData'), 'DeskBill');
   }
+}
+
+function readStorageConfig() {
+  try {
+    const cfgPath = getStorageConfigPath();
+    if (!fs.existsSync(cfgPath)) {
+      return { dataDir: '', configured: false };
+    }
+    const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    const rawDir = typeof parsed.dataDir === 'string' ? parsed.dataDir.trim() : '';
+    const dataDir = rawDir && path.isAbsolute(rawDir) ? path.resolve(rawDir) : '';
+    return {
+      dataDir,
+      configured: Boolean(parsed.configured && dataDir),
+    };
+  } catch {
+    return { dataDir: '', configured: false };
+  }
+}
+
+function writeStorageConfig(dataDir) {
+  const payload = {
+    dataDir: path.resolve(dataDir),
+    configured: true,
+    updatedAt: new Date().toISOString(),
+  };
+  atomicWriteFile(getStorageConfigPath(), JSON.stringify(payload, null, 2));
+  return payload;
+}
+
+function getDataPaths() {
+  const cfg = readStorageConfig();
+  const defaultDir = getDefaultBaseDir();
+  const isCustomLocation = Boolean(cfg.configured && cfg.dataDir && path.resolve(cfg.dataDir) !== path.resolve(defaultDir));
+  const baseDir = cfg.configured && cfg.dataDir ? path.resolve(cfg.dataDir) : defaultDir;
   const backupsDir = path.join(baseDir, 'backups');
   const dataFilePath = path.join(baseDir, 'deskbill-data.json');
-  return { baseDir, backupsDir, dataFilePath };
+  const needsSetup = !cfg.configured && !fs.existsSync(path.join(defaultDir, 'deskbill-data.json'));
+  return { baseDir, defaultDir, backupsDir, dataFilePath, isCustomLocation, needsSetup };
 }
 
 function validateBundleText(raw) {
@@ -91,12 +128,87 @@ function formatBackupFilename(date = new Date()) {
 
 function registerDesktopIpc() {
   ipcMain.handle('desktop:get-info', () => {
-    const info = ensureLocalDataFile();
+    const info = getDataPaths();
+    if (!info.needsSetup) {
+      fs.mkdirSync(info.backupsDir, { recursive: true });
+    }
     return {
       dataFilePath: info.dataFilePath,
       dataFileName: path.basename(info.dataFilePath),
+      dataDir: info.baseDir,
+      defaultDataDir: info.defaultDir,
       backupsDir: info.backupsDir,
-      exists: info.exists,
+      exists: fs.existsSync(info.dataFilePath),
+      needsSetup: info.needsSetup,
+      isCustomLocation: info.isCustomLocation,
+    };
+  });
+
+  ipcMain.handle('desktop:choose-data-folder', async (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const current = getDataPaths();
+    const startDir = fs.existsSync(current.baseDir) ? current.baseDir : app.getPath('documents');
+    const result = await dialog.showOpenDialog(win || undefined, {
+      title: 'Choose Where to Save DeskBill Data',
+      defaultPath: startDir,
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (result.canceled || !result.filePaths || result.filePaths.length === 0) return null;
+    const folderPath = path.resolve(result.filePaths[0]);
+    const hasExistingData = fs.existsSync(path.join(folderPath, 'deskbill-data.json'));
+    return {
+      folderPath,
+      hasExistingData,
+    };
+  });
+
+  ipcMain.handle('desktop:set-data-folder', (_event, options) => {
+    const opts = options && typeof options === 'object' ? options : {};
+    const prev = getDataPaths();
+    const useDefault = Boolean(opts.useDefault);
+    let targetDir;
+    if (useDefault) {
+      targetDir = prev.defaultDir;
+    } else {
+      if (typeof opts.folderPath !== 'string' || !path.isAbsolute(opts.folderPath.trim())) {
+        throw new Error('Please choose a valid folder on your computer.');
+      }
+      targetDir = path.resolve(opts.folderPath.trim());
+    }
+
+    const nextBackupsDir = path.join(targetDir, 'backups');
+    const nextDataFilePath = path.join(targetDir, 'deskbill-data.json');
+
+    try {
+      fs.mkdirSync(nextBackupsDir, { recursive: true });
+      const probePath = path.join(targetDir, `.deskbill-write-check-${process.pid}.tmp`);
+      fs.writeFileSync(probePath, 'ok', 'utf8');
+      fs.unlinkSync(probePath);
+    } catch {
+      throw new Error('DeskBill does not have permission to save files in that folder. Choose another folder.');
+    }
+
+    if (
+      opts.migrateExisting &&
+      path.resolve(prev.baseDir) !== targetDir &&
+      fs.existsSync(prev.dataFilePath) &&
+      !fs.existsSync(nextDataFilePath)
+    ) {
+      const existingRaw = fs.readFileSync(prev.dataFilePath, 'utf8');
+      atomicWriteFile(nextDataFilePath, validateBundleText(existingRaw));
+    }
+
+    writeStorageConfig(targetDir);
+    const updated = getDataPaths();
+    return {
+      dataFilePath: updated.dataFilePath,
+      dataFileName: path.basename(updated.dataFilePath),
+      dataDir: updated.baseDir,
+      defaultDataDir: updated.defaultDir,
+      backupsDir: updated.backupsDir,
+      exists: fs.existsSync(updated.dataFilePath),
+      needsSetup: false,
+      isCustomLocation: updated.isCustomLocation,
     };
   });
 
@@ -555,7 +667,14 @@ if (!gotLock) {
   });
 
   app.whenReady().then(() => {
-    ensureLocalDataFile();
+    const initial = getDataPaths();
+    if (!initial.needsSetup) {
+      try {
+        ensureLocalDataFile();
+      } catch {
+        // Handled when user opens or updates storage location
+      }
+    }
     registerDesktopIpc();
 
     protocol.handle(APP_SCHEME, async (request) => {

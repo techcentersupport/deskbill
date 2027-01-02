@@ -44,6 +44,7 @@
       ]
     },
     "nsis": {
+      "artifactName": "${productName}-Setup-${version}.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
@@ -51,11 +52,12 @@
       "shortcutName": "DeskBill"
     },
     "portable": {
-      "artifactName": "${productName}-${version}-Portable.exe"
+      "artifactName": "${productName}-${version}-Portable.${ext}"
     },
     "mac": {
       "icon": "assets/icon.png",
       "category": "public.app-category.finance",
+      "artifactName": "${productName}-${version}-${arch}-mac.${ext}",
       "target": [
         {
           "target": "pkg",
