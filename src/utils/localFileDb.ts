@@ -61,9 +61,23 @@ export interface DesktopUpdateConfig {
 }
 
 export interface DesktopUpdateEvent {
-  status: 'idle' | 'checking' | 'available' | 'up-to-date' | 'downloading' | 'downloaded' | 'needs-repo' | 'error';
+  status:
+    | 'idle'
+    | 'checking'
+    | 'available'
+    | 'up-to-date'
+    | 'downloading'
+    | 'downloaded'
+    | 'installing'
+    | 'needs-repo'
+    | 'error';
   version?: string;
   percent?: number;
+  message?: string;
+}
+
+export interface DesktopInstallResult {
+  ok: boolean;
   message?: string;
 }
 
@@ -91,7 +105,7 @@ export interface DeskbillDesktopRuntime {
   setUpdateConfig?: (cfg: DesktopUpdateConfig) => Promise<DesktopUpdateConfig>;
   checkForUpdates?: () => Promise<DesktopUpdateEvent>;
   downloadUpdate?: () => Promise<DesktopUpdateEvent>;
-  installUpdate?: () => Promise<boolean>;
+  installUpdate?: () => Promise<DesktopInstallResult | boolean>;
   onUpdateEvent?: (callback: (payload: DesktopUpdateEvent) => void) => () => void;
 }
 

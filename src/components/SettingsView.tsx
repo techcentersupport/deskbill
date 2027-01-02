@@ -55,10 +55,11 @@ interface SettingsViewProps {
   appVersion?: string;
   updateConfig?: DesktopUpdateConfig;
   updateState?: DesktopUpdateEvent;
+  desktopPlatform?: string;
   onSaveUpdateConfig?: (cfg: DesktopUpdateConfig) => Promise<DesktopUpdateConfig>;
   onCheckForUpdates?: () => Promise<DesktopUpdateEvent>;
   onDownloadUpdate?: () => Promise<DesktopUpdateEvent>;
-  onInstallUpdate?: () => Promise<void>;
+  onInstallUpdate?: () => void;
   onOpenBackups: () => void;
   onCreateDataFile: () => Promise<void>;
   onOpenDataFile: () => Promise<void>;
@@ -96,6 +97,7 @@ export function SettingsView({
   appVersion,
   updateConfig,
   updateState,
+  desktopPlatform = '',
   onSaveUpdateConfig,
   onCheckForUpdates,
   onDownloadUpdate,
@@ -286,14 +288,17 @@ export function SettingsView({
 
   const updateStatusText = (() => {
     const st = updateState?.status || 'idle';
+    const ver = updateState?.version ? `v${updateState.version}` : '';
     if (st === 'checking') return 'Checking for updates...';
     if (st === 'up-to-date') return 'You are on the latest version.';
     if (st === 'available')
-      return `Update available${updateState?.version ? `: v${updateState.version}` : ''}.`;
+      return `Update available${ver ? `: ${ver}` : ''}. Downloads in the background; DeskBill will close briefly to install.`;
     if (st === 'downloading')
-      return `Downloading update... ${Math.round(updateState?.percent || 0)}%`;
+      return `Downloading${ver ? ` ${ver}` : ''}... ${Math.round(updateState?.percent || 0)}%. You can keep working.`;
     if (st === 'downloaded')
-      return `Update${updateState?.version ? ` v${updateState.version}` : ''} downloaded and ready to install.`;
+      return `Update${ver ? ` ${ver}` : ''} is ready. DeskBill will close briefly to install it and reopen automatically.`;
+    if (st === 'installing')
+      return `Closing DeskBill to install${ver ? ` ${ver}` : ''}... It will reopen automatically.`;
     if (st === 'needs-repo') return 'Enter a GitHub repository (owner/repo) to enable automatic updates.';
     if (st === 'error') return updateState?.message || 'Could not check for updates.';
     const activeRepo = updateConfig?.repo || updateConfig?.builtInRepo || '';
@@ -820,14 +825,23 @@ export function SettingsView({
 
           {isDesktopExe && (
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {updateState?.status === 'downloaded' ? (
+              {updateState?.status === 'installing' ? (
                 <button
                   type="button"
-                  onClick={() => void onInstallUpdate?.()}
+                  disabled
+                  className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-[var(--brand-color)] px-3.5 py-2 text-xs font-medium text-[var(--brand-fg)] opacity-75"
+                >
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  <span>Closing & Installing...</span>
+                </button>
+              ) : updateState?.status === 'downloaded' ? (
+                <button
+                  type="button"
+                  onClick={() => onInstallUpdate?.()}
                   className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-[var(--brand-color)] px-3.5 py-2 text-xs font-medium text-[var(--brand-fg)] hover:bg-[var(--brand-hover)]"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
-                  <span>Restart & Install</span>
+                  <span>Close & Install Now</span>
                 </button>
               ) : updateState?.status === 'available' ? (
                 <>
@@ -877,6 +891,13 @@ export function SettingsView({
               className="h-full bg-[var(--brand-color)] transition-all"
               style={{ width: `${Math.min(100, Math.max(2, Math.round(updateState.percent || 0)))}%` }}
             />
+          </div>
+        )}
+
+        {isDesktopExe && updateState?.status === 'downloaded' && (
+          <div className="rounded-md border border-[#e2e5eb] bg-[#f9fafb] px-3 py-2.5 text-xs text-[#4b5563]">
+            Clicking <strong>Close & Install Now</strong> closes DeskBill briefly to finish installing and reopens it automatically. If you prefer to finish your work first, the update will install automatically the next time you{' '}
+            {desktopPlatform === 'darwin' ? 'quit DeskBill (Cmd+Q)' : 'close DeskBill'}.
           </div>
         )}
 

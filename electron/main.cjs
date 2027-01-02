@@ -452,14 +452,19 @@ function registerDesktopIpc() {
     return false;
   }
 
+  let availableUpdateVersion = '';
+  let downloadedUpdateVersion = '';
+  let isInstallingUpdate = false;
+
   if (autoUpdater) {
     autoUpdater.on('checking-for-update', () => {
       sendUpdateEvent({ status: 'checking' });
     });
     autoUpdater.on('update-available', (info) => {
+      availableUpdateVersion = info && info.version ? String(info.version) : '';
       sendUpdateEvent({
         status: 'available',
-        version: info && info.version ? String(info.version) : '',
+        version: availableUpdateVersion,
       });
     });
     autoUpdater.on('update-not-available', () => {
@@ -469,15 +474,18 @@ function registerDesktopIpc() {
       sendUpdateEvent({
         status: 'downloading',
         percent: Math.round(Number(progress && progress.percent) || 0),
+        version: availableUpdateVersion || downloadedUpdateVersion || undefined,
       });
     });
     autoUpdater.on('update-downloaded', (info) => {
+      downloadedUpdateVersion = info && info.version ? String(info.version) : availableUpdateVersion;
       sendUpdateEvent({
         status: 'downloaded',
-        version: info && info.version ? String(info.version) : '',
+        version: downloadedUpdateVersion,
       });
     });
     autoUpdater.on('error', (err) => {
+      isInstallingUpdate = false;
       sendUpdateEvent({
         status: 'error',
         message: err instanceof Error ? err.message : 'Could not check for updates.',
@@ -542,11 +550,42 @@ function registerDesktopIpc() {
   });
 
   ipcMain.handle('desktop:install-update', () => {
-    if (app.isPackaged && autoUpdater) {
-      autoUpdater.quitAndInstall(false, true);
-      return true;
+    if (process.env.PORTABLE_EXECUTABLE_DIR) {
+      return {
+        ok: false,
+        message:
+          'Portable builds cannot replace themselves automatically. Close DeskBill and download the latest Portable version from the release page.',
+      };
     }
-    return false;
+    if (!app.isPackaged || !autoUpdater) {
+      return {
+        ok: false,
+        message: 'Installing updates requires the installed desktop app.',
+      };
+    }
+    if (isInstallingUpdate) {
+      return { ok: true };
+    }
+    isInstallingUpdate = true;
+    sendUpdateEvent({
+      status: 'installing',
+      version: downloadedUpdateVersion,
+    });
+    setTimeout(() => {
+      try {
+        autoUpdater.quitAndInstall(true, true);
+      } catch (err) {
+        isInstallingUpdate = false;
+        sendUpdateEvent({
+          status: 'error',
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Could not restart to install the update. Try closing DeskBill manually.',
+        });
+      }
+    }, 450);
+    return { ok: true };
   });
 }
 

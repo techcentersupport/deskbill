@@ -92,6 +92,7 @@ import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButto
 import { QuotesList } from './components/QuotesList';
 import { ServicesView } from './components/ServicesView';
 import { type LocalFileStatus, SettingsView } from './components/SettingsView';
+import { UpdateInstallDialog } from './components/UpdateInstallDialog';
 import { UsersView } from './components/UsersView';
 
 export default function App() {
@@ -134,6 +135,8 @@ export default function App() {
   });
   const [updateState, setUpdateState] = useState<DesktopUpdateEvent>({ status: 'idle' });
   const [dismissUpdateBanner, setDismissUpdateBanner] = useState(false);
+  const [showInstallDialog, setShowInstallDialog] = useState(false);
+  const [installError, setInstallError] = useState('');
   const [desktopDataDir, setDesktopDataDir] = useState('');
   const [desktopDefaultDir, setDesktopDefaultDir] = useState('');
   const [desktopHasData, setDesktopHasData] = useState(false);
@@ -396,7 +399,15 @@ export default function App() {
     const unsubscribe = desktopRuntime.onUpdateEvent?.((payload) => {
       if (!active) return;
       setUpdateState(payload);
-      if (payload.status === 'available' || payload.status === 'downloaded') {
+      if (payload.status === 'error') {
+        setInstallError(payload.message || 'Could not install update.');
+      }
+      if (
+        payload.status === 'available' ||
+        payload.status === 'downloading' ||
+        payload.status === 'downloaded' ||
+        payload.status === 'installing'
+      ) {
         setDismissUpdateBanner(false);
       }
     });
@@ -839,15 +850,53 @@ export default function App() {
     if (!desktopRuntime?.downloadUpdate) {
       return { status: 'error', message: 'Updates are only available in the desktop app.' };
     }
+    setDismissUpdateBanner(false);
     setUpdateState((prev) => ({ ...prev, status: 'downloading', percent: 0 }));
     const result = await desktopRuntime.downloadUpdate();
-    setUpdateState(result);
+    setUpdateState((prev) => (result.status === 'downloading' && prev.status === 'downloading' ? prev : result));
     return result;
   };
 
-  const handleInstallUpdate = async (): Promise<void> => {
+  const handleRequestInstallUpdate = () => {
+    setInstallError('');
+    setShowInstallDialog(true);
+  };
+
+  const handleConfirmInstallUpdate = async (): Promise<void> => {
     if (!desktopRuntime?.installUpdate) return;
-    await desktopRuntime.installUpdate();
+    setInstallError('');
+    try {
+      if (desktopLoaded && usersReady) {
+        const signature = JSON.stringify({ profile, clients, services, invoices, users });
+        if (signature !== lastWrittenRef.current) {
+          const bundle = buildBackupBundle(profile, clients, services, invoices, users);
+          const saved = await desktopRuntime.writeData(JSON.stringify(bundle));
+          lastWrittenRef.current = signature;
+          setDesktopDataPath(saved.dataFilePath);
+          setFileLastSavedAt(saved.savedAt);
+          setFileStatus('connected');
+        }
+      }
+    } catch {
+      // Proceed even if flush fails; prior auto-saved file remains intact on disk
+    }
+    const result = await desktopRuntime.installUpdate();
+    if (typeof result === 'object' && result && !result.ok) {
+      const msg = result.message || 'Could not restart to install the update.';
+      setInstallError(msg);
+      return;
+    }
+    if (result === false) {
+      setInstallError('Could not restart to install the update.');
+      return;
+    }
+    setUpdateState((prev) => ({ ...prev, status: 'installing' }));
+  };
+
+  const handleInstallOnQuit = () => {
+    setShowInstallDialog(false);
+    setInstallError('');
+    setDismissUpdateBanner(true);
   };
 
   const handleResetAllData = () => {
@@ -1197,44 +1246,85 @@ export default function App() {
             )}
 
           {isDesktopExe &&
-            !dismissUpdateBanner &&
-            (updateState.status === 'available' || updateState.status === 'downloaded') && (
-              <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-[#e2e5eb] bg-[var(--brand-tint)] px-4 py-2.5 text-xs text-[#111827] sm:px-8">
-                <span className="inline-flex items-center gap-2">
-                  <RefreshCw className="h-3.5 w-3.5 shrink-0 text-[var(--brand-color)]" />
-                  <span>
-                    {updateState.status === 'downloaded'
-                      ? `DeskBill ${updateState.version ? `v${updateState.version} ` : ''}is ready to install.`
-                      : `A new version${updateState.version ? ` (v${updateState.version})` : ''} is available.`}
+            (!dismissUpdateBanner || updateState.status === 'installing') &&
+            (updateState.status === 'available' ||
+              updateState.status === 'downloading' ||
+              updateState.status === 'downloaded' ||
+              updateState.status === 'installing') && (
+              <div className="no-print border-b border-[#e2e5eb] bg-[var(--brand-tint)] px-4 py-2.5 text-xs text-[#111827] sm:px-8">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2">
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 shrink-0 text-[var(--brand-color)] ${
+                        updateState.status === 'downloading' || updateState.status === 'installing'
+                          ? 'animate-spin'
+                          : ''
+                      }`}
+                    />
+                    <span>
+                      {updateState.status === 'installing'
+                        ? `Closing DeskBill to install ${updateState.version ? `v${updateState.version}` : 'the update'}... It will reopen automatically.`
+                        : updateState.status === 'downloaded'
+                          ? `DeskBill ${updateState.version ? `v${updateState.version} ` : ''}is ready. DeskBill will close briefly to finish installing and reopen automatically.`
+                          : updateState.status === 'downloading'
+                            ? `Downloading ${updateState.version ? `v${updateState.version}` : 'update'}... ${Math.round(updateState.percent || 0)}% — you can keep working while it downloads.`
+                            : `DeskBill ${updateState.version ? `v${updateState.version} ` : ''}is available. Download in the background now (you'll confirm before closing to install).`}
+                    </span>
                   </span>
-                </span>
-                <div className="flex items-center gap-2 shrink-0">
-                  {updateState.status === 'downloaded' ? (
-                    <button
-                      type="button"
-                      onClick={() => void handleInstallUpdate()}
-                      className="whitespace-nowrap rounded-md bg-[var(--brand-color)] px-3 py-1 text-xs font-medium text-[var(--brand-fg)] hover:bg-[var(--brand-hover)]"
-                    >
-                      Restart & Install
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => void handleDownloadUpdate()}
-                      className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-[var(--brand-color)] px-3 py-1 text-xs font-medium text-[var(--brand-fg)] hover:bg-[var(--brand-hover)]"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      <span>Download Update</span>
-                    </button>
+                  {updateState.status !== 'installing' && (
+                    <div className="flex items-center gap-2 shrink-0">
+                      {updateState.status === 'downloaded' ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={handleRequestInstallUpdate}
+                            className="whitespace-nowrap rounded-md bg-[var(--brand-color)] px-3 py-1 text-xs font-medium text-[var(--brand-fg)] hover:bg-[var(--brand-hover)]"
+                          >
+                            Close & Install Now
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDismissUpdateBanner(true)}
+                            className="whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium text-[#374151] hover:bg-black/5"
+                          >
+                            Install on Quit
+                          </button>
+                        </>
+                      ) : updateState.status === 'available' ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void handleDownloadUpdate()}
+                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-[var(--brand-color)] px-3 py-1 text-xs font-medium text-[var(--brand-fg)] hover:bg-[var(--brand-hover)]"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            <span>Download Update</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDismissUpdateBanner(true)}
+                            className="whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium text-[#374151] hover:bg-black/5"
+                          >
+                            Later
+                          </button>
+                        </>
+                      ) : null}
+                    </div>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => setDismissUpdateBanner(true)}
-                    className="whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium text-[#374151] hover:bg-black/5"
-                  >
-                    Later
-                  </button>
                 </div>
+                {updateState.status === 'downloading' && (
+                  <div
+                    className="mt-2 h-1.5 w-full overflow-hidden rounded bg-black/10"
+                    aria-label="Update download progress"
+                  >
+                    <div
+                      className="h-full bg-[var(--brand-color)] transition-all"
+                      style={{
+                        width: `${Math.min(100, Math.max(2, Math.round(updateState.percent || 0)))}%`,
+                      }}
+                    />
+                  </div>
+                )}
               </div>
             )}
 
@@ -1362,10 +1452,11 @@ export default function App() {
               appVersion={appVersion}
               updateConfig={updateConfig}
               updateState={updateState}
+              desktopPlatform={desktopRuntime?.platform || ''}
               onSaveUpdateConfig={handleSaveUpdateConfig}
               onCheckForUpdates={handleCheckForUpdates}
               onDownloadUpdate={handleDownloadUpdate}
-              onInstallUpdate={handleInstallUpdate}
+              onInstallUpdate={handleRequestInstallUpdate}
               onOpenBackups={() => navigate('backups')}
               onCreateDataFile={handleCreateDataFile}
               onOpenDataFile={handleOpenDataFile}
@@ -1409,6 +1500,18 @@ export default function App() {
             onUseBrowserStorage={handleUseBrowserStorage}
           />
         )}
+
+      {isDesktopExe && showInstallDialog && (
+        <UpdateInstallDialog
+          version={updateState.version}
+          platform={desktopRuntime?.platform || ''}
+          isEditingDocument={view === 'editor'}
+          isInstalling={updateState.status === 'installing'}
+          error={installError}
+          onConfirmInstall={() => void handleConfirmInstallUpdate()}
+          onInstallOnQuit={handleInstallOnQuit}
+        />
+      )}
 
       <OfflineIndicator />
     </div>
